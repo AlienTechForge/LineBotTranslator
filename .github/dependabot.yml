@@ -43,3 +43,37 @@ updates:
     open-pull-requests-limit: 2
     labels:
       - dependencies
+
+  - package-ecosystem: pip
+    directory: /services/image-translator
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Taipei
+    open-pull-requests-limit: 5
+    groups:
+      pip-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+    labels:
+      - dependencies
+
+  - package-ecosystem: docker
+    directory: /services/image-translator
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Taipei
+    open-pull-requests-limit: 2
+    # The production image runs this service on Ubuntu noble's Python 3.12 (see the root Dockerfile)
+    # and CI tests it on 3.12, so a newer Python here stays a deliberate, manual change.
+    ignore:
+      - dependency-name: python
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+    labels:
+      - dependencies
