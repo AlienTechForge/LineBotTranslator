@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
@@ -40,6 +41,22 @@ class CiQualityGateContractTests {
                 .contains("maven-failsafe-plugin")
                 .contains("<goal>integration-test</goal>")
                 .contains("<goal>verify</goal>");
+    }
+
+    /** A tag can be moved to other code after it was reviewed; a commit cannot. Dependabot proposes the updates. */
+    @Test
+    void everyActionIsPinnedToAFullCommit() throws IOException {
+        Pattern uses = Pattern.compile("^\\s*(?:-\\s+)?uses:\\s*(\\S+)");
+        try (Stream<Path> files = Files.list(Path.of(".github", "workflows"))) {
+            for (Path file : files.toList()) {
+                for (String line : Files.readAllLines(file)) {
+                    Matcher action = uses.matcher(line);
+                    if (action.find() && !action.group(1).startsWith("./")) {
+                        assertThat(action.group(1)).as(file + ": " + line.strip()).matches("[^@]+@[0-9a-f]{40}");
+                    }
+                }
+            }
+        }
     }
 
     @Test
