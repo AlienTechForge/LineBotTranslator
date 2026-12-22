@@ -76,7 +76,7 @@ docker exec linebot-translator tail -n 100 /app/logs/linebot-translator.log   # 
 | --- | --- | --- |
 | `ANTHROPIC_API_KEY`（Secret） | 無 | Mode A 規劃與視覺 judge 用；`OCR_ENABLED=true` 時必填 |
 | `IMAGE_TRANSLATOR_TOKEN`（Secret） | 每次啟動產生 | Java 與 image-translator 共用的令牌；留空由 entrypoint 產生 |
-| `LAB_TOKEN`（Secret） | 空 | `/lab` 診斷頁的令牌；沒設就不設防，所以只在綁 `127.0.0.1` 時可以不設 |
+| `LAB_TOKEN`（Secret） | 空 | `/lab` 診斷頁的令牌；沒設時只有綁 `127.0.0.1` 才不設防，綁其他位址而沒設的話 `/lab` 回 503 |
 | `IMAGE_TRANSLATOR_URL` | `http://127.0.0.1:4041` | Java 呼叫 image-translator 的位址 |
 | `IMAGE_TRANSLATOR_BIND` | `127.0.0.1` | image-translator 的綁定位址，見「開啟 lab 頁面」 |
 | `IMAGE_TRANSLATOR_TIMEOUT` | `PT4M` | Java 等待 `/v1/translations` 的讀取逾時；要大於 `V1_DEADLINE_S`（服務端整體時限 210 秒）。Java 會把它送給服務，服務在它的 10 秒前結束還在跑的外部呼叫並釋放名額 |

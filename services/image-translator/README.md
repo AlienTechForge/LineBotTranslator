@@ -214,7 +214,7 @@
 
 ## Lab 頁面（`/lab`）
 
-原本的頁面與它的 `/api/jobs`、`/api/batches`、`/files` 現在在 `/lab` 底下（`/lab/`、`/lab/api/jobs`、`/lab/api/batches`、`/lab/files/...`），全部由 `LAB_TOKEN` 保護（`?token=` 或標頭 `X-Lab-Token`；**沒設 `LAB_TOKEN` 就不設防**，所以只在綁 `127.0.0.1` 時可以不設）。頁面用相對網址，所以放在 `/lab/` 就會打 `/lab/api/...`。
+原本的頁面與它的 `/api/jobs`、`/api/batches`、`/files` 現在在 `/lab` 底下（`/lab/`、`/lab/api/jobs`、`/lab/api/batches`、`/lab/files/...`），全部由 `LAB_TOKEN` 保護（`?token=` 或標頭 `X-Lab-Token`；**沒設 `LAB_TOKEN` 時只有綁在本機位址〔`127.0.0.1`、`::1`、`localhost`〕才不設防；綁其他位址又沒設，`/lab` 與舊的根路徑一律回 503**）。頁面用相對網址，所以放在 `/lab/` 就會打 `/lab/api/...`。
 
 **舊的根路徑保留一個版本**：`/api/*` 與 `/files/*` 仍然有效（回應多一個 `Deprecation: true` 標頭），`GET /` 以 307 導到 `/lab/`（保留 `?token=`）。`/v1` 與 `/healthz` 不受 `LAB_TOKEN` 影響，`/lab` 也不受 `SERVICE_TOKEN` 影響。
 
@@ -305,11 +305,11 @@ Mode A 在第 2 輪之後暫停，因為圖不好看（見 `第 5 輪 Mode A` �
 
 ```bash
 cd services/image-translator
-cp .env.example .env        # 填 OPENROUTER_API_KEY（Mode A 另需 ANTHROPIC_API_KEY），強烈建議再填 LAB_TOKEN
+cp .env.example .env        # 填 OPENROUTER_API_KEY（Mode A 另需 ANTHROPIC_API_KEY），LAB_TOKEN 必填（compose 綁 0.0.0.0，沒設的話 /lab 回 503）
 docker compose up --build -d
 ```
 
-然後開 `http://<伺服器>:4041/lab/?token=<LAB_TOKEN>`（沒設 `LAB_TOKEN` 就直接開 `http://<伺服器>:4041/lab/`；舊的根網址 `/` 會被導過去）。這個服務同時在同一個埠提供 `/v1` 與 `/healthz`。
+然後開 `http://<伺服器>:4041/lab/?token=<LAB_TOKEN>`（舊的根網址 `/` 會被導過去）。這個服務同時在同一個埠提供 `/v1` 與 `/healthz`。
 
 看 log：`docker compose logs -f lab`。停掉：`docker compose down`。
 
@@ -317,8 +317,8 @@ docker compose up --build -d
 
 ```bash
 docker build -t overlay-lab:local .
-docker run --rm -p 4041:4041 -e LAB_MOCK=1 overlay-lab:local
-# 內建合成測試圖：http://localhost:4041/lab/api/mock-image ，下載後丟進頁面即可
+docker run --rm -p 4041:4041 -e LAB_MOCK=1 -e LAB_TOKEN=local overlay-lab:local   # 映像綁 0.0.0.0，所以要有 LAB_TOKEN
+# 頁面：http://localhost:4041/lab/?token=local ；內建合成測試圖：http://localhost:4041/lab/api/mock-image?token=local ，下載後丟進頁面即可
 ```
 
 不用 Docker（Python 3.12 或 3.13）：
@@ -417,7 +417,7 @@ docker inspect linebot-translator --format '{{range .Config.Env}}{{println .}}{{
 | `MINIO_PREFIX` | `overlay-lab` | 物件 key 前綴：`<prefix>/<job-id>/<name>`；批次 manifest 在 `<prefix>/batch-<batch-id>/manifest.json`。 |
 | `MINIO_URL_EXPIRY_HOURS` | `168` | 簽名連結有效小時數，限制在 1–168（S3 簽章連結最長 7 天）。 |
 | `MINIO_REGION` | `us-east-1` | 簽章用的 region（與正式 bot 相同的變數）；有給的話簽連結不用連網。 |
-| `LAB_TOKEN` | 空 | 設了之後 `/lab`（以及舊的根路徑 `/api`、`/files`）的每個請求都要帶 `?token=` 或標頭 `X-Lab-Token`，否則 401。沒設就不設防。`/v1` 與 `/healthz` 不看它。 |
+| `LAB_TOKEN` | 空 | 設了之後 `/lab`（以及舊的根路徑 `/api`、`/files`）的每個請求都要帶 `?token=` 或標頭 `X-Lab-Token`，否則 401。沒設時只有 `BIND_HOST` 是本機位址才不設防，其他位址一律 503。`/v1` 與 `/healthz` 不看它。 |
 | `SERVICE_TOKEN` | 空 | 每個 `/v1/*` 請求要帶的標頭 `X-Service-Token`。**沒設時 `/v1` 一律回 503**，絕不開放。 |
 | `BIND_HOST` | `127.0.0.1` | 綁定位址。正式環境（Java 容器內）只綁本機；單獨用 compose 跑時固定 `0.0.0.0`。 |
 | `PORT` | `4041` | 對外埠；優先於 `LAB_PORT`。不是 1–65535 的整數就用 4041。 |
