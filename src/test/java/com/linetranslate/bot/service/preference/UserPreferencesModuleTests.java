@@ -7,7 +7,10 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -164,6 +167,25 @@ class UserPreferencesModuleTests {
         assertThat(profile.getPreferredModel()).isEqualTo("anthropic/claude-sonnet-4");
         verify(repository, never()).setPreferredModel(any(), any());
         verify(repository, never()).save(any());
+    }
+
+    @Test
+    void aModelOverThePriceLimitCannotBeNewlyChosenButKeepsWorkingWhereItIsUsed() {
+        AiProviderAdapter pricey = mock(AiProviderAdapter.class, delegatesTo(ADAPTER));
+        doReturn(false).when(pricey).selectable(anyString());
+        RuntimeSettings settings = settings("en", "ja", "openai/gpt-4o-mini");
+        UserPreferencesModule module = new UserPreferencesModule(repository, () -> settings, List.of(pricey));
+
+        assertThatThrownBy(() -> module.updateModel(USER_ID, "anthropic/claude-sonnet-4"))
+                .isInstanceOfSatisfying(InvalidUserPreferenceException.class, failure ->
+                        assertThat(failure.getKind()).isEqualTo(InvalidUserPreferenceException.Kind.MODEL_PRICE));
+        verify(repository, never()).setPreferredModel(any(), any());
+
+        module.updateModel(USER_ID, "openai/gpt-4o-mini");
+        profile.setPreferredModel("anthropic/claude-sonnet-4");
+        assertThat(module.get(USER_ID).model()).isEqualTo("anthropic/claude-sonnet-4");
+        assertThat(module.updateModel(USER_ID, "anthropic/claude-sonnet-4").current().model())
+                .isEqualTo("anthropic/claude-sonnet-4");
     }
 
     @Test

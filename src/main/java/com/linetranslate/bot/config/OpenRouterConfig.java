@@ -1,5 +1,6 @@
 package com.linetranslate.bot.config;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 
@@ -33,6 +34,17 @@ public class OpenRouterConfig {
 
     @Value("${openrouter.catalog.ttl:${OPEN_ROUTE_CATALOG_TTL:PT15M}}")
     private Duration catalogTtl;
+
+    /** Longest answer to one text request, reasoning included; 0 leaves it to the model. */
+    @Value("${openrouter.max-output-tokens:${OPEN_ROUTE_MAX_OUTPUT_TOKENS:16384}}")
+    private int maxOutputTokens;
+
+    /** Highest catalog price (USD per million tokens) of a model a user can newly choose; 0 = no limit. */
+    @Value("${openrouter.max-prompt-price:${OPEN_ROUTE_MAX_PROMPT_PRICE_PER_MILLION:5}}")
+    private BigDecimal maxPromptPricePerMillion;
+
+    @Value("${openrouter.max-completion-price:${OPEN_ROUTE_MAX_COMPLETION_PRICE_PER_MILLION:25}}")
+    private BigDecimal maxCompletionPricePerMillion;
 
     @Bean(name = "openRouterHttpClient")
     OkHttpClient openRouterHttpClient() {

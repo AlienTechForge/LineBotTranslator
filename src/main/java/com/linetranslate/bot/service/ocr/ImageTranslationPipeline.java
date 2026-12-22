@@ -1,6 +1,7 @@
 package com.linetranslate.bot.service.ocr;
 
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -30,6 +31,7 @@ import com.linetranslate.bot.service.storage.ImageStorageResult;
 import com.linetranslate.bot.service.storage.MinioStorageService;
 import com.linetranslate.bot.service.translation.TargetLocalePolicy;
 import com.linetranslate.bot.service.translation.TranslationStylePreset;
+import com.linetranslate.bot.service.usage.EventCost;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -156,6 +158,7 @@ public class ImageTranslationPipeline {
             logUnexpected(UnexpectedStage.TRANSLATION, failure);
             return new ImageTranslationOutcome.Failure(ImageTranslationFailureStage.SERVICE_UNAVAILABLE);
         }
+        EventCost.add(BigDecimal.valueOf(result.costs().totalUsd()));
         long serviceMillis = elapsedMillis(stageStarted);
         log.info("Image translator answered: status={}, tier={}, reason={}, mode={}, verdict={}, usability={}, "
                         + "costUsd={}, warnings={}, attempts={}",

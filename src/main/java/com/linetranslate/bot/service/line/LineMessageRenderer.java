@@ -31,6 +31,7 @@ import com.linetranslate.bot.service.settings.RuntimeSettings;
 import com.linetranslate.bot.service.settings.RuntimeSettingsSource;
 import com.linetranslate.bot.service.translation.TranslationResponse;
 import com.linetranslate.bot.service.translation.TranslationStylePreset;
+import com.linetranslate.bot.service.usage.DailyUsageLimits;
 import com.linetranslate.bot.util.LineTextLimit;
 
 import lombok.extern.slf4j.Slf4j;
@@ -289,6 +290,12 @@ public class LineMessageRenderer {
 
     public Message imageQueueExpired() {
         return text("⏳ 目前等待翻譯的圖片太多，這張圖片沒有處理。請稍後再傳一次。");
+    }
+
+    public Message dailyLimitReached(DailyUsageLimits.Kind kind, DailyUsageLimits.Scope scope) {
+        return text("⚠️ " + (scope == DailyUsageLimits.Scope.GROUP ? "這個聊天室" : "您")
+                + "今天的" + (kind == DailyUsageLimits.Kind.IMAGE ? "圖片" : "文字")
+                + "翻譯用量已達上限，這則沒有翻譯。台灣時間 00:00 後會恢復。");
     }
 
     public Message invalid(LineIntent.Invalid invalid) {

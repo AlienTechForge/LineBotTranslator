@@ -580,7 +580,9 @@ public class TranslationService {
         try {
             change = userPreferencesModule.updateModel(userId, modelName);
         } catch (InvalidUserPreferenceException invalid) {
-            return "不支援或不可用的 AI 模型：" + modelName;
+            return invalid.getKind() == InvalidUserPreferenceException.Kind.MODEL_PRICE
+                    ? "模型 " + modelName + " 的單價超過本服務的上限（或價格不明），無法選用。請用 /models 查詢其他模型。"
+                    : "不支援或不可用的 AI 模型：" + modelName;
         }
         String oldModel = change.previous().model();
         StringBuilder result = new StringBuilder();

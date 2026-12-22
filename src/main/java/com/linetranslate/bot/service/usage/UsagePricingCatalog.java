@@ -43,9 +43,7 @@ public class UsagePricingCatalog {
             int imageCount) {
         if ("openrouter".equalsIgnoreCase(provider) && modelCatalog != null) {
             AiModelDescriptor descriptor = modelCatalog.find(model).orElse(null);
-            if (descriptor != null
-                    && descriptor.promptPricePerToken() != null
-                    && descriptor.completionPricePerToken() != null) {
+            if (descriptor != null && descriptor.priced()) {
                 BigDecimal cost = descriptor.promptPricePerToken()
                         .multiply(BigDecimal.valueOf(known(usage == null ? -1 : usage.inputTokens())))
                         .add(descriptor.completionPricePerToken()

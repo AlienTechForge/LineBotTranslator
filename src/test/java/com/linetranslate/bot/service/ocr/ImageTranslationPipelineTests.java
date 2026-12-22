@@ -14,9 +14,11 @@ import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,6 +41,7 @@ import com.linetranslate.bot.service.imagetranslator.ImageTranslatorResult;
 import com.linetranslate.bot.service.preference.UserPreferencesModule;
 import com.linetranslate.bot.service.storage.ImageStorageResult;
 import com.linetranslate.bot.service.storage.MinioStorageService;
+import com.linetranslate.bot.service.usage.EventCost;
 import com.linetranslate.bot.testing.ImageTranslatorFixtures;
 import com.linetranslate.bot.testing.UserPreferencesFixtures;
 
@@ -125,8 +128,10 @@ class ImageTranslationPipelineTests {
         when(client.translate(any(), anyString(), anyString(), anyString()))
                 .thenReturn(ImageTranslatorFixtures.imageResult("message-2", "clean", "A"));
 
-        pipeline.execute(request("message-2"));
+        AtomicReference<BigDecimal> charged = new AtomicReference<>();
+        EventCost.measure(() -> pipeline.execute(request("message-2")), charged::set);
 
+        assertThat(charged.get()).isEqualByComparingTo("0.0523");
         ArgumentCaptor<TranslationRecord> saved = ArgumentCaptor.forClass(TranslationRecord.class);
         verify(records).save(saved.capture());
         TranslationRecord record = saved.getValue();

@@ -315,7 +315,8 @@ public class OpenRouterModelCatalog implements AiModelCatalog {
                         inputs,
                         outputs,
                         decimal(item.path("pricing").path("prompt")),
-                        decimal(item.path("pricing").path("completion"))));
+                        decimal(item.path("pricing").path("completion")),
+                        maxOutputTokens(item)));
             } catch (IllegalArgumentException ignored) {
                 // Ignore malformed remote catalog entries; never reflect them into LINE output.
             }
@@ -379,6 +380,16 @@ public class OpenRouterModelCatalog implements AiModelCatalog {
             }
         }
         return Set.copyOf(values);
+    }
+
+    /**
+     * The longest answer the model can give. Without a stated limit, half of the context window:
+     * the other half is for the question.
+     */
+    private static Integer maxOutputTokens(JsonNode item) {
+        int stated = item.path("top_provider").path("max_completion_tokens").asInt(0);
+        int limit = stated > 0 ? stated : item.path("context_length").asInt(0) / 2;
+        return limit > 0 ? limit : null;
     }
 
     private static BigDecimal decimal(JsonNode value) {

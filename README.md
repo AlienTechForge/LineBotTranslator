@@ -73,6 +73,15 @@ OPEN_ROUTE_MODEL_NAME=openai/gpt-4o-mini
 OPEN_ROUTE_API_URL=https://openrouter.ai/api/v1
 # 啟動完成後在背景預先載入 OpenRouter 模型清單，第一次查詢不必等候；設為 false 則維持首次查詢時才載入
 OPEN_ROUTE_CATALOG_WARMUP=true
+OPEN_ROUTE_MAX_OUTPUT_TOKENS=16384
+OPEN_ROUTE_MAX_PROMPT_PRICE_PER_MILLION=5
+OPEN_ROUTE_MAX_COMPLETION_PRICE_PER_MILLION=25
+
+# 每日 AI 費用上限（USD，台灣時間換日）；0 = 不設
+DAILY_USER_TEXT_USD=1
+DAILY_GROUP_TEXT_USD=3
+DAILY_USER_IMAGE_USD=10
+DAILY_GROUP_IMAGE_USD=20
 
 # 圖片翻譯服務（services/image-translator，與機器人同一個容器）
 # 服務位址與共用令牌；令牌由容器 entrypoint 產生，正式環境一定有值。IMAGE_TRANSLATOR_ENABLED=false 讓機器人不再呼叫它
