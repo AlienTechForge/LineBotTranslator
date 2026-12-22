@@ -9,7 +9,10 @@ a new month starts from zero. Every attempt adds what it cost (policy.Ledger), t
 unlimited.
 
 The file is replaced atomically (a temporary file in the same directory, then `os.replace`) under a lock
-shared by every thread of the process, so a reader never sees half a file. The limit is a soft one: a
+shared by every thread of the process, so a reader never sees half a file. The process also keeps the
+numbers it has counted: a write that fails, or a file that turns unreadable or damaged while the process
+runs, does not take the month back to zero, and the next write that succeeds puts them in the file. Only
+a restart forgets what never reached the file. The limit is a soft one: a
 request that started while there was room finishes even when the room runs out in the middle, and two
 requests that start together can both pass the check.
 
@@ -34,6 +37,7 @@ log = logging.getLogger("lab.budget")
 TAIPEI = timezone(timedelta(hours=8))
 FILE_NAME = "budget.json"
 _lock = threading.RLock()
+_counted: dict[Path, dict] = {}  # per budget file: the newest state this process has read or written
 
 
 def now() -> datetime:
@@ -65,24 +69,37 @@ def _valid(state: object) -> bool:
 
 
 def _load(file: Path, month: str) -> dict:
-    """The state of `month`: what the file holds for it, else a fresh one (a new month, no file, a damaged file)."""
+    """The state of `month`: what the file holds for it, never less than this process has already counted.
+
+    No file, a new month or a damaged file (it is moved aside) reads as zero. A file that cannot be read
+    is left where it is when the process knows the numbers, and moved aside like a damaged one when it
+    does not (the next write would otherwise replace it with a count that starts again).
+    """
+    counted = _counted.get(file)
+    stored: object = None
     try:
-        state = json.loads(file.read_text(encoding="utf-8"))
+        stored = json.loads(file.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return _fresh(month)
-    except (OSError, ValueError):
-        state = None
-    if not _valid(state):
+        pass
+    except ValueError:
         _quarantine(file)
-        return _fresh(month)
-    if state["month"] != month:
-        return _fresh(month)
-    return {
-        "month": month,
-        "openrouter_usd": float(state["openrouter_usd"]),
-        "anthropic_usd": float(state["anthropic_usd"]),
-        "requests": int(state["requests"]),
-    }
+    except OSError:
+        if counted is None:
+            _quarantine(file)
+        else:
+            log.warning("stage=budget the budget file could not be read; using the numbers held in memory")
+    else:
+        if not _valid(stored):
+            _quarantine(file)
+            stored = None
+    current = _fresh(month)
+    for source in (stored, counted):
+        if isinstance(source, dict) and source["month"] == month:
+            current["openrouter_usd"] = max(current["openrouter_usd"], float(source["openrouter_usd"]))
+            current["anthropic_usd"] = max(current["anthropic_usd"], float(source["anthropic_usd"]))
+            current["requests"] = max(current["requests"], int(source["requests"]))
+    _counted[file] = dict(current)
+    return current
 
 
 def _quarantine(file: Path) -> None:
@@ -90,7 +107,7 @@ def _quarantine(file: Path) -> None:
     target = file.with_name(f"{file.name}.damaged-{int(time.time())}")
     try:
         os.replace(file, target)
-        log.warning("stage=budget the budget file was not readable and was moved aside; counting from zero")
+        log.warning("stage=budget the budget file was not readable and was moved aside")
     except OSError:
         log.warning("stage=budget the budget file is not readable and could not be moved aside")
 
@@ -155,10 +172,12 @@ def add(openrouter_usd: float = 0.0, anthropic_usd: float = 0.0, requests: int =
         current["openrouter_usd"] = round(current["openrouter_usd"] + clean(openrouter_usd), 6)
         current["anthropic_usd"] = round(current["anthropic_usd"] + clean(anthropic_usd), 6)
         current["requests"] += max(0, int(requests))
+        _counted[file] = dict(current)
         try:
             _write(file, current)
         except OSError:
-            log.warning("stage=budget could not write %s", FILE_NAME)  # the request goes on; the numbers are lost
+            # the request goes on; the numbers stay in memory (_counted) and go out with the next write that works
+            log.warning("stage=budget could not write %s", FILE_NAME)
         return current
 
 

@@ -187,8 +187,8 @@
 
 ## 預算
 
-- 數字記在 `<LAB_DATA_DIR>/budget.json`：`{"month": "2026-10", "openrouter_usd": 3.21, "anthropic_usd": 12.5, "requests": 87}`。月份是 **Asia/Taipei 的日曆月**（固定 UTC+8，不依賴時區資料庫）；進入新月份的第一次讀寫從 0 開始。寫入是原子的（同目錄暫存檔 → `fsync` → `os.replace`），程序內有一把鎖；壞掉的檔案會被改名成 `budget.json.damaged-<時間>` 再從 0 算。
-- **每個嘗試的費用在知道的當下就加進去**：OpenRouter 用回應的 `usage.cost`；Claude 的規劃（含覆蓋補翻）與 judge 用價目表（`claude_units.PRICES_PER_MTOK`）依 tokens 估算；**不知道價格時算 0 並在 `warnings` 提醒**。`LAB_MOCK=1` 時一律算 0，但檔案照寫。judge 呼叫成功之後才失敗（例如 JSON 不合 schema）的那一筆錢不會被記到。
+- 數字記在 `<LAB_DATA_DIR>/budget.json`：`{"month": "2026-10", "openrouter_usd": 3.21, "anthropic_usd": 12.5, "requests": 87}`。月份是 **Asia/Taipei 的日曆月**（固定 UTC+8，不依賴時區資料庫）；進入新月份的第一次讀寫從 0 開始。寫入是原子的（同目錄暫存檔 → `fsync` → `os.replace`），程序內有一把鎖；壞掉的檔案會被改名成 `budget.json.damaged-<時間>` 再從 0 算。**程序自己也記著已經算進去的數字**：寫檔失敗（例如磁碟滿了），或檔案在執行中變得讀不到、壞掉，本月的數字都不會退回 0，上限照樣有效，下一次寫得進去時整筆補寫回檔案；只有重啟會忘掉沒寫進檔案的部分。所以執行中把檔案改小不會生效，要重啟。
+- **每個嘗試的費用在知道的當下就加進去**：OpenRouter 用回應的 `usage.cost`；Claude 的規劃（含覆蓋補翻）與 judge 用價目表（`claude_units.PRICES_PER_MTOK`）依 tokens 估算；**價目表沒有的 Claude 模型用表內最貴的費率估算**（`claude_units.ceiling_cost`，寧可高估：換模型之後上限仍然有效），OpenRouter 的回應沒有 `usage.cost` 時算 0；兩種都在 `warnings` 提醒。`LAB_MOCK=1` 時一律算 0，但檔案照寫。judge 呼叫成功之後才失敗（例如 JSON 不合 schema）的那一筆錢不會被記到。
 - 上限：`OPENROUTER_MONTHLY_BUDGET_USD`（預設 15）、`ANTHROPIC_MONTHLY_BUDGET_USD`（預設 80），**0 = 不設上限**。`budget.allows_openrouter()`／`allows_anthropic()` 是「已用 < 上限」（剛好用完就不准）。沒有每個使用者的限制。
 - OpenRouter 用完：不再跑 Mode B（`reason` 見上表）。Anthropic 用完：整個請求 `status: error`、`reason: anthropic_budget`，**什麼都不呼叫**。
 - 上限是軟的：一個在還有空間時開始的請求會跑完，就算中途用完；同時開始的兩個請求可能都通過檢查。

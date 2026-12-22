@@ -325,15 +325,37 @@ def test_every_cost_is_added_to_the_budget_file_as_it_is_known(monkeypatch, tmp_
     assert r.spent()["requests"] == 2 and r.spent()["anthropic_usd"] == pytest.approx(0.52 + 0.02 + 0.01)
 
 
-def test_an_unknown_price_counts_as_zero_and_says_so_once(monkeypatch, tmp_path):
-    unpriced = judged(0.9, cost=None)
-    r = rig(monkeypatch, tmp_path, a=[{"units": PLAN, "judge": unpriced, "plan_cost": None}], b=[{"judge": unpriced, "cost": None}])
+def test_an_unknown_claude_price_counts_at_the_dearest_rates_and_says_so_once(monkeypatch, tmp_path):
+    unpriced = judged(0.9, cost=None)  # 3000 input and 300 output tokens
+    r = rig(
+        monkeypatch, tmp_path, a=[{"units": PLAN, "judge": unpriced, "plan_cost": None, "plan_in": 5000, "plan_out": 1000}],
+        b=[{"judge": unpriced, "cost": None}],
+    )  # fmt: skip
     out = r.run("both")
-    assert out.costs == {"anthropic_usd": 0.0, "openrouter_usd": 0.0, "total_usd": 0.0}
-    assert sum("price of the judge is unknown" in w for w in out.warnings) == 1
-    assert any("price of the planner is unknown" in w for w in out.warnings)
-    assert any("price of the image generation is unknown" in w for w in out.warnings)
-    assert r.spent()["anthropic_usd"] == 0.0
+    planner, judge = (5000 * 4 + 1000 * 20) / 1e6, (3000 * 4 + 300 * 20) / 1e6  # the opus rates: the dearest of the table
+    assert out.costs["anthropic_usd"] == pytest.approx(planner + 2 * judge) and out.costs["openrouter_usd"] == 0.0
+    assert r.spent()["anthropic_usd"] == pytest.approx(planner + 2 * judge) and r.spent()["openrouter_usd"] == 0.0
+    assert sum("price of the judge is unknown: counted at the dearest rates" in w for w in out.warnings) == 1
+    assert any("price of the planner is unknown: counted at the dearest rates" in w for w in out.warnings)
+    assert any("price of the image generation is unknown: counted as 0" in w for w in out.warnings)
+
+
+def test_a_model_without_a_price_still_runs_into_the_anthropic_limit(monkeypatch, tmp_path):
+    monkeypatch.setenv("ANTHROPIC_MONTHLY_BUDGET_USD", "0.05")
+    step = {"units": PLAN, "judge": judged(0.95, cost=None), "plan_cost": None}
+    r = rig(monkeypatch, tmp_path, a=[dict(step), dict(step)])
+    assert r.run("a_only").status == "image"  # 0.04 for the planner + 0.018 for the judge: the limit is passed
+    refused = r.run("a_only")
+    assert (refused.status, refused.reason) == ("error", "anthropic_budget") and len(r.calls_a) == 1
+
+
+def test_an_unknown_price_without_token_counts_is_zero(monkeypatch, tmp_path):
+    notes: list[str] = []
+    monkeypatch.setenv("LAB_DATA_DIR", str(tmp_path / "data"))
+    ledger = policy.Ledger(notes)
+    assert ledger.anthropic(None, "judge", tokens=(None, None)) == 0.0 and ledger.anthropic(None, "planner") == 0.0
+    assert ledger.anthropic(None, "judge", billed=False, tokens=(3000, 300)) == 0.0  # a judge that gave no answer
+    assert notes == ["the price of the judge is unknown: counted as 0 in the budget", "the price of the planner is unknown: counted as 0 in the budget"]
 
 
 def test_a_judge_that_did_not_answer_costs_nothing_and_needs_no_price_warning(monkeypatch, tmp_path):

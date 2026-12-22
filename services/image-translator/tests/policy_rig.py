@@ -84,7 +84,10 @@ class Rig:
         if step.get("fail") is not None and not step.get("after_plan"):
             raise step["fail"]
         if on_plan is not None and step.get("units") is not None:
-            on_plan(SimpleNamespace(units=step["units"], cost_usd=step.get("plan_cost", 0.02)))
+            on_plan(SimpleNamespace(
+                units=step["units"], cost_usd=step.get("plan_cost", 0.02), input_tokens=step.get("plan_in", 5000),
+                output_tokens=step.get("plan_out", 1000),
+            ))  # fmt: skip
         if step.get("fail") is not None:
             raise step["fail"]
         png = self._picture(step)
