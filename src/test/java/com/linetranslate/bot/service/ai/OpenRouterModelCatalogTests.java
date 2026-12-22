@@ -75,7 +75,12 @@ class OpenRouterModelCatalogTests {
                 {"data":[
                   {"id":"anthropic/claude-sonnet-4","name":"Claude Sonnet 4",
                    "architecture":{"input_modalities":["text","image"],"output_modalities":["text"]},
+                   "context_length":200000,"top_provider":{"max_completion_tokens":64000},
                    "pricing":{"prompt":"0.000003","completion":"0.000015"}},
+                  {"id":"vendor/small","name":"Small","context_length":8192,
+                   "top_provider":{"max_completion_tokens":null},
+                   "architecture":{"input_modalities":["text"],"output_modalities":["text"]},
+                   "pricing":{"prompt":"0","completion":"0"}},
                   {"id":"openai/gpt-image-1","name":"GPT Image",
                    "architecture":{"input_modalities":["text"],"output_modalities":["image"]},
                    "pricing":{"prompt":"0.1","completion":"0.2"}}
@@ -97,7 +102,9 @@ class OpenRouterModelCatalogTests {
             assertThat(model.promptPricePerToken()).isEqualByComparingTo(new BigDecimal("0.000003"));
         });
         assertThat(second.models()).extracting(AiModelDescriptor::id)
-                .containsExactly("anthropic/claude-sonnet-4");
+                .containsExactlyInAnyOrder("anthropic/claude-sonnet-4", "vendor/small");
+        assertThat(catalog.find("anthropic/claude-sonnet-4").orElseThrow().maxOutputTokens()).isEqualTo(64000);
+        assertThat(catalog.find("vendor/small").orElseThrow().maxOutputTokens()).isEqualTo(4096);
         assertThat(catalog.supports("anthropic/claude-sonnet-4", AiProviderOperation.PROCESS_IMAGE)).isTrue();
         assertThat(catalog.supports("anthropic/claude-sonnet-4", AiProviderOperation.TRANSLATE_TEXT)).isTrue();
         verify(client, times(1)).newCall(any(Request.class));

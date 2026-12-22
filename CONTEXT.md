@@ -148,6 +148,7 @@
 | `translation_action_claims` | Translation Action Module | hashed action ID、owner、來源／結果 record ID、target、style ID、status、`attempt`、timestamps | 原文、譯文、LINE payload、postback data、provider payload 或 secret。 |
 | `runtime_settings` | Runtime Settings Module | allowlisted settings、schema/revision、operator/time | credential、token、API key、connection secret。 |
 | `ai_usage_events` | Usage Accounting Module | provider attempt metadata、token、pricing/cost snapshot | user ID、原文、譯文、correlation ID、secret。 |
+| `daily_usage` | `DailyUsageLimits` | 台灣時間當日、文字或圖片、使用者或群組 ID、累計費用（micro USD），兩天後由 TTL 刪除 | 原文、譯文、模型、單次用量。 |
 | `webhook_event_receipts` | Webhook ingestion | event ID、status、claim/attempt/time metadata | LINE message content、reply token。 |
 
 ## Maintainer 確認清單

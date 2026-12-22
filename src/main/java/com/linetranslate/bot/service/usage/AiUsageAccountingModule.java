@@ -62,9 +62,9 @@ public class AiUsageAccountingModule implements AiUsageEventSink {
         if (operation == null || outcome == null) {
             throw new IllegalArgumentException("Usage accounting requires operation and outcome");
         }
-        ensureIndexes();
         Instant occurredAt = clock.instant();
         List<AiUsageEvent> events = events(operation, outcome, occurredAt);
+        ensureIndexes();
         for (AiUsageEvent event : events) {
             mongoTemplate.insert(event);
         }
@@ -185,6 +185,7 @@ public class AiUsageAccountingModule implements AiUsageEventSink {
         int imageCount = contentKind == UsageContentKind.IMAGE ? 1 : 0;
         UsagePriceQuote quote = pricingCatalog.quote(
                 attempt.provider(), attempt.model(), occurredAt, usage, imageCount);
+        EventCost.add(usage.costUsd() != null ? usage.costUsd() : quote.cost());
         return AiUsageEvent.builder()
                 .occurredAt(occurredAt)
                 .operation(operation.name())

@@ -1,6 +1,7 @@
 package com.linetranslate.bot.controller;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.stereotype.Component;
 
@@ -18,6 +19,8 @@ import com.linetranslate.bot.service.line.LineLoadingSession;
 import com.linetranslate.bot.service.line.LineMessageRenderer;
 import com.linetranslate.bot.service.line.intent.LineIntent;
 import com.linetranslate.bot.service.line.intent.LineIntentParser;
+import com.linetranslate.bot.service.usage.DailyUsageLimits;
+import com.linetranslate.bot.service.usage.DailyUsageLimits.Kind;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -30,16 +33,19 @@ public class LineBotController {
     private final LineInteractionModule interactionModule;
     private final LineLoadingFeedback loadingFeedback;
     private final LineMessageRenderer renderer;
+    private final DailyUsageLimits dailyLimits;
 
     public LineBotController(
             LineIntentParser intentParser,
             LineInteractionModule interactionModule,
             LineLoadingFeedback loadingFeedback,
-            LineMessageRenderer renderer) {
+            LineMessageRenderer renderer,
+            DailyUsageLimits dailyLimits) {
         this.intentParser = intentParser;
         this.interactionModule = interactionModule;
         this.loadingFeedback = loadingFeedback;
         this.renderer = renderer;
+        this.dailyLimits = dailyLimits;
     }
 
     public Message handleTextMessageEvent(MessageEvent event, TextMessageContent content) {
@@ -50,9 +56,7 @@ public class LineBotController {
         String receivedText = content.text();
         log.info("收到文字訊息: user={}, content={}",
                 SafeLog.user(userId), SafeLog.content(receivedText));
-        LineIntent intent = intentParser.parseText(receivedText);
-        loadingFeedback.beforeText(event.source(), intent);
-        return interactionModule.execute(userId, intent);
+        return execute(event.source(), userId, intentParser.parseText(receivedText));
     }
 
     public List<Message> handleImageMessageEvent(MessageEvent event, ImageMessageContent content) {
@@ -63,9 +67,19 @@ public class LineBotController {
         String messageId = content.id();
         log.info("收到圖片訊息: user={}, message={}",
                 SafeLog.user(userId), SafeLog.content(messageId));
-        try (LineLoadingSession ignored = loadingFeedback.startImage(event.source())) {
-            return interactionModule.executeImage(userId, messageId);
+        Optional<DailyUsageLimits.Scope> exhausted = dailyLimits.exhausted(Kind.IMAGE, event.source());
+        if (exhausted.isPresent()) {
+            return List.of(renderer.dailyLimitReached(Kind.IMAGE, exhausted.get()));
         }
+        try (LineLoadingSession ignored = loadingFeedback.startImage(event.source())) {
+            return dailyLimits.charge(Kind.IMAGE, event.source(),
+                    () -> interactionModule.executeImage(userId, messageId));
+        }
+    }
+
+    /** An image that waited too long for a free worker: say so instead of translating it. */
+    public Message handleExpiredImageEvent() {
+        return renderer.imageQueueExpired();
     }
 
     public Message handlePostbackEvent(PostbackEvent event) {
@@ -76,9 +90,25 @@ public class LineBotController {
         String data = event.postback() == null ? null : event.postback().data();
         log.info("收到 postback: user={}, data={}",
                 SafeLog.user(userId), SafeLog.content(data));
-        LineIntent intent = intentParser.parsePostback(data);
-        loadingFeedback.beforeText(event.source(), intent);
-        return interactionModule.execute(userId, intent);
+        return execute(event.source(), userId, intentParser.parsePostback(data));
+    }
+
+    private Message execute(Source source, String userId, LineIntent intent) {
+        if (translates(intent)) {
+            Optional<DailyUsageLimits.Scope> exhausted = dailyLimits.exhausted(Kind.TEXT, source);
+            if (exhausted.isPresent()) {
+                return renderer.dailyLimitReached(Kind.TEXT, exhausted.get());
+            }
+        }
+        loadingFeedback.beforeText(source, intent);
+        return dailyLimits.charge(Kind.TEXT, source, () -> interactionModule.execute(userId, intent));
+    }
+
+    /** Commands and settings keep working when the day's translations are used up. */
+    private static boolean translates(LineIntent intent) {
+        return !(intent instanceof LineIntent.UserCommand
+                || intent instanceof LineIntent.AdminCommand
+                || intent instanceof LineIntent.Invalid);
     }
 
     public void handleDefaultMessageEvent(Event event) {

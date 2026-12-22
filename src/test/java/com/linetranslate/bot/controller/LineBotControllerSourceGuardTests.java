@@ -10,6 +10,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.mongodb.core.MongoTemplate;
 
 import com.linecorp.bot.messaging.model.Message;
 import com.linecorp.bot.messaging.model.TextMessage;
@@ -26,6 +27,8 @@ import com.linetranslate.bot.service.line.LineLoadingFeedback;
 import com.linetranslate.bot.service.line.LineMessageRenderer;
 import com.linetranslate.bot.service.line.intent.LineIntent;
 import com.linetranslate.bot.service.line.intent.LineIntentParser;
+import com.linetranslate.bot.service.usage.DailyUsageLimitProperties;
+import com.linetranslate.bot.service.usage.DailyUsageLimits;
 
 class LineBotControllerSourceGuardTests {
 
@@ -41,7 +44,8 @@ class LineBotControllerSourceGuardTests {
         interaction = mock(LineInteractionModule.class);
         loading = mock(LineLoadingFeedback.class);
         renderer = new LineMessageRenderer(mock(AiModelCatalog.class), () -> null, null, null);
-        controller = new LineBotController(parser, interaction, loading, renderer);
+        controller = new LineBotController(parser, interaction, loading, renderer,
+                new DailyUsageLimits(mock(MongoTemplate.class), new DailyUsageLimitProperties()));
     }
 
     @Test

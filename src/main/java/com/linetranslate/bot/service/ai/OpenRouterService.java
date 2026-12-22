@@ -1,7 +1,8 @@
 package com.linetranslate.bot.service.ai;
 
 import java.io.IOException;
-import java.net.SocketTimeoutException;
+import java.io.InterruptedIOException;
+import java.math.BigDecimal;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
@@ -100,6 +101,41 @@ public class OpenRouterService implements AiProviderAdapter {
     }
 
     @Override
+    public boolean selectable(String model) {
+        BigDecimal promptLimit = config.getMaxPromptPricePerMillion();
+        BigDecimal completionLimit = config.getMaxCompletionPricePerMillion();
+        if (!limited(promptLimit) && !limited(completionLimit)) {
+            return true;
+        }
+        return modelCatalog.find(model)
+                .filter(AiModelDescriptor::priced)
+                .filter(found -> within(found.promptPricePerToken(), promptLimit))
+                .filter(found -> within(found.completionPricePerToken(), completionLimit))
+                .isPresent();
+    }
+
+    private static boolean limited(BigDecimal limit) {
+        return limit != null && limit.signum() > 0;
+    }
+
+    private static boolean within(BigDecimal pricePerToken, BigDecimal limitPerMillion) {
+        return !limited(limitPerMillion) || pricePerToken.movePointRight(6).compareTo(limitPerMillion) <= 0;
+    }
+
+    /**
+     * The configured cap, or less when the model cannot answer that long: OpenRouter only uses
+     * providers that support the requested length. Nothing is sent when the model's limit is unknown.
+     */
+    private void capOutput(ObjectNode body, String model) {
+        if (config.getMaxOutputTokens() <= 0) {
+            return;
+        }
+        modelCatalog.find(model)
+                .map(AiModelDescriptor::maxOutputTokens)
+                .ifPresent(longest -> body.put("max_tokens", Math.min(longest, config.getMaxOutputTokens())));
+    }
+
+    @Override
     public AiProviderResponse execute(AiProviderRequest providerRequest) {
         String correlationId = UUID.randomUUID().toString();
         requireConfigured(providerRequest.model(), correlationId);
@@ -119,7 +155,7 @@ public class OpenRouterService implements AiProviderAdapter {
             }
         } catch (AiProviderException failure) {
             throw failure;
-        } catch (SocketTimeoutException failure) {
+        } catch (InterruptedIOException failure) { // connect, read, write or whole-call timeout
             throw failure(AiProviderException.Outcome.TIMEOUT,
                     "SOCKET_TIMEOUT", providerRequest.model(), correlationId, -1, failure);
         } catch (IOException failure) {
@@ -164,6 +200,8 @@ public class OpenRouterService implements AiProviderAdapter {
                             .put("effort", "minimal")
                             .put("exclude", true);
                 }
+            } else {
+                capOutput(body, request.model());
             }
         }
 
@@ -261,7 +299,8 @@ public class OpenRouterService implements AiProviderAdapter {
                     : new AiTokenUsage(
                             usage.path("prompt_tokens").asLong(-1),
                             usage.path("completion_tokens").asLong(-1),
-                            usage.path("total_tokens").asLong(-1));
+                            usage.path("total_tokens").asLong(-1),
+                            usage.path("cost").isNumber() ? usage.path("cost").decimalValue() : null);
             rejectUnfinishedCompletion(
                     choice, responseModel(root, requestedModel), correlationId, tokenUsage);
             String text = contentText(choice.path("message").path("content")).trim();

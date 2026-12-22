@@ -355,8 +355,8 @@ def _call_claude(model: str, content: list[dict]):
             "effort": EFFORT,
         },
     }  # no `thinking`: effort alone sets how hard the judge works
-    client = anthropic.Anthropic(timeout=TIMEOUT_S, max_retries=2)
-    response, form, rejected = claude_units.create_message(client, kwargs)
+    client = anthropic.Anthropic(max_retries=0)  # create_message times and retries the calls
+    response, form, rejected = claude_units.create_message(client, kwargs, TIMEOUT_S)
     text = _text_of(response)
     usage = getattr(response, "usage", None)
     return (

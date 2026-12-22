@@ -22,6 +22,7 @@
 | `request_id` | 否 | `^[A-Za-z0-9_-]{1,64}$`；沒給就產生 32 個十六進位字元。記錄還在保留期限內時再送同一個 id 回 409 |
 | `policy` | 否 | `a_then_b`（預設）、`a_only`、`b_only`、`both`（A 與 B 都跑，挑最好的）；見「策略」 |
 | `mode_b_model` | 否 | 覆蓋 Mode B 的影像模型；驗證同 lab 的模型 id（`^[A-Za-z0-9._:/@+-]{1,120}$`）。沒給用 `OPENROUTER_IMAGE_MODEL`（`google/gemini-3-pro-image`） |
+| `timeout_s` | 否 | 呼叫端自己會等幾秒（正數）。服務在這個時間的 10 秒前結束所有還在跑的呼叫並回答；沒給就用 `V1_DEADLINE_S` 加 20 秒。見「策略」的整體時限 |
 
 回應 200 的 JSON（`schema_version: 1`；下面是 `LAB_MOCK=1` 對一張 640×480 的合成 PNG 的真實輸出，時間欄位為固定值）：
 
@@ -142,7 +143,7 @@
 
 | HTTP | `reason` | 何時 |
 | --- | --- | --- |
-| 400 | `bad_request` | 缺 `image`、空檔、`target_lang` 缺少或格式不對、`request_id`／`policy`／`mode_b_model` 不合法 |
+| 400 | `bad_request` | 缺 `image`、空檔、`target_lang` 缺少或格式不對、`request_id`／`policy`／`mode_b_model`／`timeout_s` 不合法 |
 | 401 | `unauthorized` | 沒帶 `X-Service-Token` |
 | 403 | `forbidden` | 令牌不對 |
 | 404 | `not_found` | 沒有這個 id、已過期、或沒有圖 |
@@ -178,7 +179,7 @@
 - B 沒做出能送的圖、又沒有時間（或預算）跑 A：`attempts` 的 A 是 `skipped: deadline`（或 `anthropic_budget`）。**沒有規劃就沒有譯文可以改傳**，所以不是 `text_only` 而是 `status: error`：B 的圖低於門檻 → `below_threshold`、沒有判定 → `unverified`、B 沒做出圖 → `b_failed`（或 B 被跳過的原因：`openrouter_budget`、`deadline`、`anthropic_budget`）。
 - 策略 `a_only`、`b_only`、`both` 不看這條規則（`a_only` 一定要有文字；`both` 是 lab 的對照）。**Mock 模式也不套用**：mock 的字框是照上傳圖縮放的罐頭值，高度不代表真的字高。一個字框都沒有（中位數 `0.0`）也永遠不觸發；只有「大於 0 且小於門檻」才會。
 
-整體時限 `V1_DEADLINE_S`（預設 210 秒，從請求開始算）：超過之後**不再開始新的工作**，回傳目前最好的結果。已經在跑的呼叫不會被中斷（Anthropic／Vision／OpenRouter 各自的逾時仍是 lab 的設定），所以它不是硬性的牆：Java 端自己要有讀取逾時（建議 240 秒），逾時就當成 `text_only` 處理。一個模式裡的錯誤不會殺掉另一個。
+整體時限 `V1_DEADLINE_S`（預設 210 秒，從請求開始算）：超過之後**不再開始新的工作**，回傳目前最好的結果。已經在跑的呼叫另有硬性期限（`app/deadline.py`）：呼叫端用 `timeout_s` 說自己等多久時，是 `timeout_s` 減 10 秒；沒說時是 `V1_DEADLINE_S` 加 20 秒。等名額、重試前的等待與每個 Anthropic／Vision／OpenRouter 呼叫都只能用剩下的時間，到了就放棄並釋放名額。關掉連線只結束本機的工作，供應商可能仍會完成並計費已開始的那一次，這種費用不會進預算檔。一個模式裡的錯誤不會殺掉另一個。
 
 `policy`：`a_then_b`（預設，上面這套）；`a_only`（只跑 A；A 沒過也不跑 B）；`b_only`（不跑 A，只跑 B）；`both`（A 與 B 都跑，不管 A 有沒有過，挑最好的；預算與時限的規則照樣適用）。
 
@@ -424,7 +425,7 @@ docker inspect linebot-translator --format '{{range .Config.Env}}{{println .}}{{
 | `OPENROUTER_MONTHLY_BUDGET_USD` | `15` | 每個日曆月（Asia/Taipei）OpenRouter（現金）的上限，USD；`0` = 不設上限；用完就不再跑 Mode B。見「預算」。 |
 | `ANTHROPIC_MONTHLY_BUDGET_USD` | `80` | 每個日曆月 Anthropic（Claude 的費用估算）的上限，USD；`0` = 不設上限；用完整個 `/v1` 請求回 `status: error`、`reason: anthropic_budget`。 |
 | `SEND_MIN_USABILITY` | `0.60` | `warned` 的下限：判定沒過的圖，judge 可用度 ≥ 它就附圖（加警語），低於它改傳譯文（`text_only`）。0–1。 |
-| `V1_DEADLINE_S` | `210` | 一個 `/v1/translations` 請求從開始算起的總時限（秒）；超過後不再開始新的工作。 |
+| `V1_DEADLINE_S` | `210` | 一個 `/v1/translations` 請求從開始算起的總時限（秒）；超過後不再開始新的工作（正在跑的呼叫見 `timeout_s`）。 |
 | `V1_RETENTION_MINUTES` | `15` | `/v1` 的記錄與圖片保留幾分鐘（背景清掃刪除）。 |
 | `MODE_B_MIN_REMAINING_S` | `90` | Mode B 開始時至少要剩的秒數，否則跳過（`reason: deadline`）。 |
 | `ERASE_RESIDUE_CHECK` | `0` | `1` = 擦除後的殘留檢查會動作（遮罩加大再擦一次、還是髒就把 unit 還原成原文）；`0` = 只量不動作（`erase_residue` 仍會寫進 unit 報告）。 |

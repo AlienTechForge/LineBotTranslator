@@ -43,6 +43,20 @@ class UsagePricingCatalogTests {
     }
 
     @Test
+    void aRouterWithoutItsOwnPriceIsUnpricedInsteadOfNegative() {
+        AiModelCatalog models = mock(AiModelCatalog.class);
+        when(models.find("openrouter/auto")).thenReturn(Optional.of(new AiModelDescriptor(
+                "openrouter/auto", "Auto", Set.of("text"), Set.of("text"),
+                new BigDecimal("-1"), new BigDecimal("-1"))));
+
+        UsagePriceQuote quote = new UsagePricingCatalog(models).quote("openrouter", "openrouter/auto",
+                Instant.parse("2026-12-22T00:00:00Z"), new AiTokenUsage(1_000, 500, 1_500), 0);
+
+        assertThat(quote.priced()).isFalse();
+        assertThat(quote.cost()).isZero();
+    }
+
+    @Test
     void eventDateStillSelectsApplicableHistoricalRule() {
         UsagePricingCatalog catalog = new UsagePricingCatalog(List.of(
                 rule("v1", "2026-01-01T00:00:00Z", "1.00"),

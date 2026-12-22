@@ -31,6 +31,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from pathlib import Path
 
 from . import batch, inpaint, judge, openrouter, pipeline_a, pipeline_c, publish, verify, vision
@@ -257,8 +258,9 @@ def check_output(
             return source_ocr, vision.ocr_words(bytes_for_vision(png), size[0], size[1])
 
         with ThreadPoolExecutor(max_workers=2, thread_name_prefix="check") as pool:
-            judge_future = pool.submit(run_judge) if opts["judge"] else None
-            ocr_future = pool.submit(run_ocr) if opts.get("ocr", True) else None
+            # copy_context: the deadline of the request goes with the work
+            judge_future = pool.submit(copy_context().run, run_judge) if opts["judge"] else None
+            ocr_future = pool.submit(copy_context().run, run_ocr) if opts.get("ocr", True) else None
             judged = judge_future.result() if judge_future else None
             source_ocr = output_ocr = None
             ocr_error = "the OCR of the output is not run here" if ocr_future is None else None

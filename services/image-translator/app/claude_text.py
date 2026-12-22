@@ -28,7 +28,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from . import claude_units
-from .config import MAX_CONCURRENT_CLAUDE, REQUEST_TIMEOUT_S, get_settings
+from .config import MAX_CONCURRENT_CLAUDE, get_settings
 from .imaging import LoadedImage, to_jpeg_base64
 from .models import ClaudeUnit, ModeError
 from .redaction import describe_error
@@ -250,7 +250,7 @@ def translate_units(
             raise ModeError("ANTHROPIC_API_KEY is not set")
         import anthropic
 
-        client = anthropic.Anthropic(timeout=REQUEST_TIMEOUT_S, max_retries=2)
+        client = anthropic.Anthropic(max_retries=0)  # create_message times and retries the calls
         image_block = None
         if settings.mode_c_image_context:
             b64, sent = to_jpeg_base64(image.pil, TEXT_IMAGE_SIDE, quality=TEXT_IMAGE_QUALITY)

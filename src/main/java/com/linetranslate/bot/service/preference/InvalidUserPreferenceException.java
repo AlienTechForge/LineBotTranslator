@@ -6,6 +6,7 @@ public class InvalidUserPreferenceException extends IllegalArgumentException {
         LANGUAGE,
         PROVIDER,
         MODEL,
+        MODEL_PRICE,
         STYLE
     }
 

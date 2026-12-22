@@ -118,7 +118,17 @@ public class UserPreferencesModule {
         if (model == null || !adapter.supports(AiProviderRequest.translate(model, "validation", "en"))) {
             throw new InvalidUserPreferenceException(InvalidUserPreferenceException.Kind.MODEL, modelName);
         }
+        if (!adapter.selectable(model) && !inUse(userId, model)) {
+            throw new InvalidUserPreferenceException(InvalidUserPreferenceException.Kind.MODEL_PRICE, modelName);
+        }
         return change(userId, id -> repository.setPreferredModel(id, model));
+    }
+
+    /** The user's own model and the defaults can be chosen again whatever they cost. */
+    private boolean inUse(String userId, String model) {
+        return model.equals(get(userId).model())
+                || model.equals(adapter.defaultModel())
+                || model.equals(normalizeModel(runtimeSettingsSource.current().openRouterDefaultModel()));
     }
 
     public UserPreferenceChange updateTranslationStyle(String userId, String presetId) {

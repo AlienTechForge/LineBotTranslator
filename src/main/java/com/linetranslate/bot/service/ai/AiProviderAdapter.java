@@ -18,6 +18,11 @@ public interface AiProviderAdapter {
 
     AiProviderResponse execute(AiProviderRequest request);
 
+    /** Whether a user may newly choose this model; one already in use keeps working either way. */
+    default boolean selectable(String model) {
+        return true;
+    }
+
     default boolean supports(AiProviderRequest request) {
         return request != null
                 && capabilities().contains(request.operation())

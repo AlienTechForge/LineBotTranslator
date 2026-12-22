@@ -7,12 +7,18 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -20,6 +26,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linetranslate.bot.service.translation.TranslationStylePreset;
 import com.linetranslate.bot.config.OpenRouterConfig;
+import com.sun.net.httpserver.HttpServer;
 
 import okhttp3.Call;
 import okhttp3.MediaType;
@@ -68,6 +75,58 @@ class OpenRouterServiceContractTests {
         assertThat(result.text()).isEqualTo("你好");
         assertThat(result.model()).isEqualTo("anthropic/claude-sonnet-4");
         assertThat(result.tokenUsage()).isEqualTo(new AiTokenUsage(8, 3, 11));
+        assertThat(body.has("max_tokens")).as("the model's limit is unknown").isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"16384, 128000, 16384", "16384, 4096, 4096", "0, 4096, 0"})
+    void textOutputIsCappedByTheSettingAndByWhatTheModelCanAnswer(int setting, int longest, int sent)
+            throws Exception {
+        OpenRouterConfig config = config();
+        when(config.getMaxOutputTokens()).thenReturn(setting);
+        OkHttpClient httpClient = mock(OkHttpClient.class);
+        Call call = mock(Call.class);
+        AtomicReference<Request> captured = new AtomicReference<>();
+        when(httpClient.newCall(any(Request.class))).thenAnswer(invocation -> {
+            captured.set(invocation.getArgument(0));
+            return call;
+        });
+        when(call.execute()).thenReturn(response(200, """
+                {"model":"vendor/model","choices":[{"message":{"content":"你好"}}],
+                 "usage":{"prompt_tokens":8,"completion_tokens":3,"total_tokens":11,"cost":0.00001234}}
+                """));
+        AiModelCatalog catalog = catalog("vendor/model", Set.of("text"));
+        when(catalog.find("vendor/model")).thenReturn(Optional.of(new AiModelDescriptor(
+                "vendor/model", "Model", Set.of("text"), Set.of("text"), null, null, longest)));
+
+        AiProviderResponse result = new OpenRouterService(config, httpClient, objectMapper, catalog)
+                .execute(AiProviderRequest.translate("vendor/model", "hello", "zh-TW"));
+
+        assertThat(objectMapper.readTree(requestBody(captured.get())).path("max_tokens").asInt(0)).isEqualTo(sent);
+        assertThat(result.tokenUsage().costUsd()).isEqualByComparingTo("0.00001234");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "0.000005, 0.000025, true",
+            "0, 0, true",
+            "0.0000051, 0.000001, false",
+            "0.000001, 0.0000251, false",
+            "-1, -1, false",
+            ", , false"})
+    void onlyModelsWithAKnownPriceUnderTheLimitCanBeNewlyChosen(
+            BigDecimal prompt, BigDecimal completion, boolean selectable) {
+        OpenRouterConfig config = config();
+        AiModelCatalog catalog = catalog("vendor/model", Set.of("text"));
+        when(catalog.find("vendor/model")).thenReturn(Optional.of(new AiModelDescriptor(
+                "vendor/model", "Model", Set.of("text"), Set.of("text"), prompt, completion)));
+        OpenRouterService adapter = new OpenRouterService(
+                config, mock(OkHttpClient.class), objectMapper, catalog);
+
+        assertThat(adapter.selectable("vendor/model")).as("without limits").isTrue();
+        when(config.getMaxPromptPricePerMillion()).thenReturn(new BigDecimal("5"));
+        when(config.getMaxCompletionPricePerMillion()).thenReturn(new BigDecimal("25"));
+        assertThat(adapter.selectable("vendor/model")).isEqualTo(selectable);
     }
 
     @Test
@@ -182,6 +241,44 @@ class OpenRouterServiceContractTests {
                     assertThat(failure.getReason()).isEqualTo("payment_required");
                     assertThat(failure.getMessage()).doesNotContain("secret billing detail");
                 });
+    }
+
+    @Test
+    void aResponseThatOnlyDribblesEndsAtTheCallTimeoutAndIsATimeout() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        // One blank every 100 ms: the read timeout never fires, as with OpenRouter's keep-alive.
+        server.createContext("/", exchange -> {
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream body = exchange.getResponseBody()) {
+                for (int index = 0; index < 100; index++) {
+                    body.write(' ');
+                    body.flush();
+                    Thread.sleep(100);
+                }
+            } catch (IOException | InterruptedException clientLeft) {
+                // the client gave up, which is the point
+            }
+        });
+        server.start();
+        try {
+            OpenRouterConfig config = config();
+            when(config.normalizedApiUrl()).thenReturn("http://127.0.0.1:" + server.getAddress().getPort());
+            OkHttpClient httpClient = new OkHttpClient.Builder()
+                    .readTimeout(2, TimeUnit.SECONDS)
+                    .callTimeout(600, TimeUnit.MILLISECONDS)
+                    .build();
+            OpenRouterService adapter = new OpenRouterService(
+                    config, httpClient, objectMapper, catalog("openai/gpt-4o-mini", Set.of("text")));
+
+            long startedAt = System.nanoTime();
+            assertThatThrownBy(() -> adapter.execute(
+                    AiProviderRequest.translate("openai/gpt-4o-mini", "hello", "zh-TW")))
+                    .isInstanceOfSatisfying(AiProviderException.class, failure ->
+                            assertThat(failure.getOutcome()).isEqualTo(AiProviderException.Outcome.TIMEOUT));
+            assertThat((System.nanoTime() - startedAt) / 1_000_000).isBetween(500L, 5_000L);
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.linetranslate.bot.service.webhook;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -75,6 +76,22 @@ class LineWebhookEventProcessorTests {
         when(controller.handleImageMessageEvent(event, content)).thenReturn(List.of());
 
         assertThat(new LineWebhookEventProcessor(controller).process(event)).isEmpty();
+    }
+
+    @Test
+    void anExpiredImageIsAnsweredWithoutBeingTranslated() {
+        LineBotController controller = mock(LineBotController.class);
+        ImageMessageContent image = new ImageMessageContent("m-3", null, null, null, null);
+        MessageEvent event = new MessageEvent(
+                new GroupSource("C-group", "U-member"), 1L, null, "event-3", null, "reply-token", image);
+        TextMessage notice = new TextMessage("too many images");
+        when(controller.handleExpiredImageEvent()).thenReturn(notice);
+
+        WebhookReply reply = new LineWebhookEventProcessor(controller).expired(event).orElseThrow();
+
+        assertThat(reply.messages()).containsExactly(notice);
+        assertThat(reply.pushTarget()).isEqualTo("C-group");
+        verify(controller, never()).handleImageMessageEvent(event, image);
     }
 
     @ParameterizedTest

@@ -69,6 +69,8 @@ class ImageTranslatorClientTests {
                 .contains("name=\"request_id\"");
         assertThat(fieldValue(body, "target_lang")).isEqualTo("ja");
         assertThat(fieldValue(body, "request_id")).isEqualTo("msg-1");
+        assertThat(fieldValue(body, "timeout_s"))
+                .isEqualTo(String.valueOf(new ImageTranslatorProperties().getTimeout().toSeconds() + ".0"));
         assertThat(body).contains(new String(JPEG, StandardCharsets.ISO_8859_1));
         assertThat(server.getRequestCount()).isEqualTo(1);
     }

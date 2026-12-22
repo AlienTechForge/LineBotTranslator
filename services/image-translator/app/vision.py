@@ -6,6 +6,7 @@ import logging
 import time
 from functools import lru_cache
 
+from . import deadline
 from .config import REQUEST_TIMEOUT_S, get_settings
 from .models import ModeError, OcrResult, Word, base_language, polygon_height
 
@@ -20,6 +21,7 @@ def _client():
 
 
 def _annotate(image_bytes: bytes):
+    from google.api_core import exceptions, retry
     from google.cloud import vision
 
     try:
@@ -30,9 +32,16 @@ def _annotate(image_bytes: bytes):
             f"({type(exc).__name__}: {exc}). Set GOOGLE_APPLICATION_CREDENTIALS to the "
             "service-account JSON."
         ) from exc
+    timeout_s = deadline.remaining(REQUEST_TIMEOUT_S)
     response = client.document_text_detection(
-        image=vision.Image(content=image_bytes), timeout=REQUEST_TIMEOUT_S
-    )
+        image=vision.Image(content=image_bytes),
+        timeout=timeout_s,
+        # the library's own policy, which would go on retrying for 600 s whatever `timeout` says
+        retry=retry.Retry(
+            predicate=retry.if_exception_type(exceptions.DeadlineExceeded, exceptions.ServiceUnavailable),
+            initial=0.1, maximum=60.0, multiplier=1.3, timeout=timeout_s,
+        ),
+    )  # fmt: skip
     if response.error and response.error.message:
         raise ModeError(f"Vision API error: {response.error.message}")
     return response

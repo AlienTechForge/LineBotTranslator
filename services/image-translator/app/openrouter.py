@@ -39,7 +39,7 @@ from .config import (
     openrouter_api_key,
     openrouter_referer,
 )
-from . import verify
+from . import deadline, verify
 from .imaging import LoadedImage, to_jpeg_base64
 from .models import ModeError
 from .quoting import flat, quote, unique
@@ -223,7 +223,19 @@ def _headers() -> dict[str, str]:
 
 
 def _client() -> httpx2.Client:
-    return httpx2.Client(timeout=httpx2.Timeout(REQUEST_TIMEOUT_S, connect=15.0))
+    timeout_s = deadline.remaining(REQUEST_TIMEOUT_S)
+    return httpx2.Client(timeout=httpx2.Timeout(timeout_s, connect=min(15.0, timeout_s)))
+
+
+def _send(client: httpx2.Client, method: str, url: str, **kwargs) -> httpx2.Response:
+    """One call, read piece by piece: OpenRouter keeps a slow answer alive with blanks, so the read timeout alone
+    never fires and the deadline has to be checked between the pieces."""
+    with client.stream(method, url, **kwargs) as response:
+        parts = []
+        for part in response.iter_bytes():
+            deadline.remaining(REQUEST_TIMEOUT_S)
+            parts.append(part)
+        return httpx2.Response(response.status_code, content=b"".join(parts))
 
 
 def _error_message(response) -> str:
@@ -307,9 +319,9 @@ def decode_image_url(url: str, client: httpx2.Client | None = None) -> bytes:
     if url.startswith("http://") or url.startswith("https://"):
         if client is None:
             with _client() as c:
-                r = c.get(url)
+                r = _send(c, "GET", url)
         else:
-            r = client.get(url)
+            r = _send(client, "GET", url)
         if r.status_code >= 400:
             raise ModeError(f"could not download the generated image ({r.status_code})")
         return r.content
@@ -384,7 +396,7 @@ def _call_chat(model: str, prompt: str, data_url: str, params: dict) -> tuple[by
         payload["image_config"] = {"aspect_ratio": params["aspect_ratio"]}
     # no output-size parameter here: the docs do not define one for the chat route
     with _client() as client:
-        response = client.post(f"{BASE_URL}/chat/completions", headers=_headers(), json=payload)
+        response = _send(client, "POST", f"{BASE_URL}/chat/completions", headers=_headers(), json=payload)
         if response.status_code >= 400:
             raise OpenRouterHTTPError(response.status_code, _error_message(response))
         body = response.json()
@@ -403,7 +415,7 @@ def _call_images(model: str, prompt: str, data_url: str, params: dict) -> tuple[
     if params.get("resolution"):
         payload["resolution"] = params["resolution"]  # documented tier: 1K / 2K / 4K ...
     with _client() as client:
-        response = client.post(f"{BASE_URL}/images", headers=_headers(), json=payload)
+        response = _send(client, "POST", f"{BASE_URL}/images", headers=_headers(), json=payload)
         if response.status_code >= 400:
             raise OpenRouterHTTPError(response.status_code, _error_message(response))
         body = response.json()
@@ -423,7 +435,7 @@ def _with_rate_limit_retry(call, *args):
         if exc.status != 429:
             raise
         log.warning("stage=mode-b OpenRouter answered 429, waiting %.0f s before one retry", RATE_LIMIT_WAIT_S)
-        time.sleep(RATE_LIMIT_WAIT_S)
+        deadline.sleep(RATE_LIMIT_WAIT_S)
         return call(*args)
 
 
