@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 
 from pydantic import ValidationError
 
+from . import deadline
 from .config import LANGUAGES, MAX_CONCURRENT_CLAUDE, REQUEST_TIMEOUT_S, get_settings
 from .imaging import LoadedImage, to_jpeg_base64
 from .models import ClaudeUnit, ClaudeUnits, ModeError, OcrResult, Word
@@ -35,6 +36,7 @@ BETA_FALLBACK_ARRAY = "server-side-fallback-2026-06-01"
 # One slot per Claude call in flight (the Mode A planner and the judge share it, process wide): four
 # images in one batch must not fire twenty Claude requests at once.
 CLAUDE_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_CLAUDE)
+MAX_RETRIES = 2  # per form of a Claude call
 
 MAX_FEEDBACK_ITEMS = 10  # of each kind, in the retry paragraph of the planner
 
@@ -378,7 +380,47 @@ def _create(client, form: str, kwargs: dict):
     return client.messages.create(**kwargs)
 
 
-def create_message(client, kwargs: dict):
+def _is_transient(exc: Exception) -> bool:
+    """The failures the SDK would retry: no connection, a timeout, 408, 409, 429 and 5xx."""
+    response = getattr(exc, "response", None)
+    if response is None:
+        return True  # APIConnectionError and APITimeoutError
+    said = response.headers.get("x-should-retry")
+    if said in ("true", "false"):
+        return said == "true"
+    return response.status_code in (408, 409, 429) or response.status_code >= 500
+
+
+def _retry_wait_s(exc: Exception, attempt: int) -> float:
+    """What `retry-after` asks for, else 0.5 s, then 1 s."""
+    response = getattr(exc, "response", None)
+    try:
+        asked = float(response.headers.get("retry-after", "")) if response is not None else 0.0
+    except ValueError:
+        asked = 0.0
+    return asked if asked > 0 else 0.5 * 2**attempt
+
+
+def _create_with_retries(client, form: str, kwargs: dict, timeout_s: float):
+    """`_create` with up to MAX_RETRIES retries, every attempt and every wait inside the deadline of the request.
+
+    The SDK's own retries are off (its clients are made with `max_retries=0`): each of them gets the full timeout
+    again and sleeps as long as `retry-after` says, so a request could hold its slot long after nobody waits for it.
+    """
+    import anthropic
+
+    for attempt in range(MAX_RETRIES + 1):
+        try:
+            return _create(client, form, {**kwargs, "timeout": deadline.remaining(timeout_s)})
+        except (anthropic.APIConnectionError, anthropic.APIStatusError) as exc:
+            if attempt == MAX_RETRIES or not _is_transient(exc):
+                raise
+            log.warning("stage=claude attempt %d failed (%s), retrying", attempt + 1, type(exc).__name__)
+            wait_s = _retry_wait_s(exc, attempt)
+        deadline.sleep(wait_s)
+
+
+def create_message(client, kwargs: dict, timeout_s: float = REQUEST_TIMEOUT_S):
     """``messages.create`` through the server-side fallback ladder.
 
     Tries the ``fallbacks="default"`` form, then the array form, then a plain call; a form the SDK
@@ -388,10 +430,10 @@ def create_message(client, kwargs: dict):
     import anthropic
 
     attempts: list[str] = []
-    with CLAUDE_SLOTS:  # at most MAX_CONCURRENT_CLAUDE calls in flight, planner and judge together
+    with deadline.slot(CLAUDE_SLOTS):  # at most MAX_CONCURRENT_CLAUDE calls in flight, planner and judge together
         for form in ("default", "array", "none"):
             try:
-                return _create(client, form, kwargs), form, attempts
+                return _create_with_retries(client, form, kwargs, timeout_s), form, attempts
             except (TypeError, anthropic.BadRequestError) as exc:
                 # The SDK rejected the keyword, or the API rejected the beta / parameter
                 # combination: step down to the next, simpler form and remember why.
@@ -466,7 +508,7 @@ def _plan_once(
             "effort": EFFORT,
         },
     }
-    client = anthropic.Anthropic(timeout=REQUEST_TIMEOUT_S, max_retries=2)
+    client = anthropic.Anthropic(max_retries=0)  # create_message times and retries the calls
     response, used_form, attempts = create_message(client, kwargs)
 
     stop_reason = getattr(response, "stop_reason", None)

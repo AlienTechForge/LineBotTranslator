@@ -24,8 +24,8 @@
    the status, in the attempts and the warnings).
 
 The deadline (`V1_DEADLINE_S` from the start of the request, an absolute `time.monotonic()` value here)
-only keeps new work from starting: a call that is already running is not interrupted. Errors inside one
-mode never kill the other. Every cost goes to the budget file the moment it is known (Ledger).
+only keeps new work from starting. The later, hard limit of the request (`deadline.until`, set by v1.py) is what
+ends waits, retries and calls that are already running. Errors inside one mode never kill the other. Every cost goes to the budget file the moment it is known (Ledger).
 
 Nothing in here logs a text, a translation, an image or a token: the log lines carry statuses and counts.
 """
@@ -42,6 +42,7 @@ from pathlib import Path
 from PIL import Image
 
 from . import budget, fonts, jobs, openrouter, pipeline_a, verify
+from . import deadline as deadlines
 from .config import DEFAULT_OUTPUT_SIZE, MODE_A_MIN_REMAINING_S, get_settings
 from .imaging import LoadedImage
 from .models import ClaudeUnit
@@ -452,7 +453,7 @@ def _run_mode_b(
     attempt = Attempt("B")
     t0 = time.perf_counter()
     try:
-        with jobs.GENERATION_SLOTS:  # at most MAX_CONCURRENT_GENERATIONS generations in flight, whoever asked
+        with deadlines.slot(jobs.GENERATION_SLOTS):  # at most MAX_CONCURRENT_GENERATIONS generations in flight, whoever asked
             generated = openrouter.run_image_model(image, lang, model, resolution=DEFAULT_OUTPUT_SIZE)
         attempt.cost_openrouter += ledger.openrouter((generated.get("usage") or {}).get("cost"), "image generation")
         png = generated["png"]

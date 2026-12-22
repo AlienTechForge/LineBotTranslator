@@ -657,11 +657,12 @@ def test_the_coverage_pass_counts_toward_the_same_claude_slots(ten_words, monkey
     entered = []
 
     class Counting:
-        def __enter__(self):
+        def acquire(self, timeout=None):
             entered.append(1)
+            return True
 
-        def __exit__(self, *exc):
-            return False
+        def release(self):
+            pass
 
     monkeypatch.setattr(claude_units, "CLAUDE_SLOTS", Counting())
     claude_units.request_units(image, ocr, "en")

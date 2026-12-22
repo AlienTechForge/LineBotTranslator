@@ -234,7 +234,7 @@ def test_the_judge_steps_down_the_fallback_ladder_like_mode_a(sdk):
 def test_the_judge_uses_the_mode_a_client_settings(sdk):
     seen, _ = sdk
     run("en")
-    assert seen.kwargs[0]["max_retries"] == 2 and seen.kwargs[0]["timeout"] == judge.TIMEOUT_S
+    assert seen.kwargs[0] == {"max_retries": 0}  # claude_units.create_message retries, inside the deadline
     assert judge.TIMEOUT_S <= 600
 
 

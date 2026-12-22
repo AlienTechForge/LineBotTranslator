@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -35,7 +36,7 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from . import __version__, budget, policy
+from . import __version__, budget, deadline, policy
 from .config import LANG_CODE_RE, MAX_LANG_CODE_CHARS, MAX_UPLOAD_BYTES, get_settings, normalize_lang
 from .imaging import ALLOWED_CONTENT_TYPES, ImageError, LoadedImage, load_image
 from .openrouter import MODEL_ID_RE
@@ -50,6 +51,8 @@ IMAGE_FILE = "image.png"
 WORK_DIR = "work"
 MAX_UPLOAD_OVERHEAD = 1024 * 1024  # multipart framing and the small fields, on top of the picture itself
 TOKEN_HEADER = "x-service-token"
+FINISH_GRACE_S = 20.0  # how long after V1_DEADLINE_S running work may go on when the caller does not say `timeout_s`
+REPLY_MARGIN_S = 10.0  # kept free of `timeout_s` for drawing, writing and sending the answer
 
 router = APIRouter()
 
@@ -236,6 +239,19 @@ def parse_target_lang(raw: str) -> tuple[str, list[str]]:
     return lang, warnings
 
 
+def parse_timeout(raw: str) -> float | None:
+    """`timeout_s`, how long the caller waits for the answer; None when it does not say."""
+    if not raw.strip():
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        value = math.nan
+    if not 0 < value < math.inf:
+        raise V1Error(400, "bad_request", "`timeout_s` must be a positive number of seconds")
+    return value
+
+
 # ---------------------------------------------------------------- the routes
 
 
@@ -298,6 +314,7 @@ async def create_translation(
     request_id: str = Form(""),
     policy_name: str = Form("a_then_b", alias="policy"),
     mode_b_model: str = Form(""),
+    timeout_s: str = Form(""),
 ) -> JSONResponse:
     started = time.monotonic()
     settings = get_settings()
@@ -311,6 +328,7 @@ async def create_translation(
     model = mode_b_model.strip()
     if model and not MODEL_ID_RE.match(model):
         raise V1Error(400, "bad_request", "`mode_b_model` is not a valid model id")
+    waits_s = parse_timeout(timeout_s)
     loaded = await read_image(image)
 
     folder = record_dir(rid)
@@ -323,12 +341,19 @@ async def create_translation(
         _inflight.add(rid)
     work = folder / WORK_DIR
     try:
-        deadline = started + settings.v1_deadline_s
+        # Nothing new starts after `start_until`; what is running stops at `stop_at`, before the caller gives up.
+        start_until = started + settings.v1_deadline_s
+        stop_at = start_until + FINISH_GRACE_S if waits_s is None else started + waits_s - REPLY_MARGIN_S
+
+        def translate() -> policy.Outcome:
+            with deadline.until(stop_at):
+                return policy.run(
+                    loaded, lang, chosen_policy, rid, min(start_until, stop_at),
+                    work_dir=work, mode_b_model=model or None, warnings=warnings,
+                )  # fmt: skip
+
         try:
-            outcome = await run_in_threadpool(
-                policy.run, loaded, lang, chosen_policy, rid, deadline,
-                work_dir=work, mode_b_model=model or None, warnings=warnings,
-            )  # fmt: skip
+            outcome = await run_in_threadpool(translate)
         except Exception as exc:  # noqa: BLE001 - a bug must not turn into a 500 the caller cannot explain
             log.error("stage=v1 request=%s the policy crashed: %s", rid, type(exc).__name__)
             outcome = internal_failure(started, warnings)
