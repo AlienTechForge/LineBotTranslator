@@ -28,10 +28,12 @@ require_value() {
 
 validate_openrouter() {
     local status
-    status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
-        --connect-timeout 10 --max-time 30 \
-        --header "Authorization: Bearer $OPEN_ROUTE_API_KEY" \
-        "${OPEN_ROUTE_API_URL%/}/models?output_modalities=text")"
+    # The header goes to curl on standard input: a command line is readable by every account on the host.
+    status="$(printf 'Authorization: Bearer %s\n' "$OPEN_ROUTE_API_KEY" |
+        curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --connect-timeout 10 --max-time 30 \
+            --header @- \
+            "${OPEN_ROUTE_API_URL%/}/models?output_modalities=text")"
     [[ "$status" == "200" ]] || fail "OpenRouter credential validation failed (HTTP $status)"
     log 'OpenRouter credential validation passed'
 }
