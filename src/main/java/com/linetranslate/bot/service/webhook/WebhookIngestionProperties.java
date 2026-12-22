@@ -23,6 +23,17 @@ public class WebhookIngestionProperties {
     @Min(1)
     private int queueCapacity = 100;
 
+    /** How many images are translated at the same time; each one holds its picture in memory. */
+    @Min(1)
+    private int imageThreads = 2;
+
+    @Min(1)
+    private int imageQueueCapacity = 100;
+
+    /** An image that waited longer than this is answered with a notice instead of being translated. */
+    @NotNull
+    private Duration imageMaxQueueWait = Duration.ofMinutes(10);
+
     @NotNull
     private Duration receiptTtl = Duration.ofDays(7);
 
@@ -57,6 +68,30 @@ public class WebhookIngestionProperties {
 
     public void setQueueCapacity(int queueCapacity) {
         this.queueCapacity = queueCapacity;
+    }
+
+    public int getImageThreads() {
+        return imageThreads;
+    }
+
+    public void setImageThreads(int imageThreads) {
+        this.imageThreads = imageThreads;
+    }
+
+    public int getImageQueueCapacity() {
+        return imageQueueCapacity;
+    }
+
+    public void setImageQueueCapacity(int imageQueueCapacity) {
+        this.imageQueueCapacity = imageQueueCapacity;
+    }
+
+    public Duration getImageMaxQueueWait() {
+        return imageMaxQueueWait;
+    }
+
+    public void setImageMaxQueueWait(Duration imageMaxQueueWait) {
+        this.imageMaxQueueWait = imageMaxQueueWait;
     }
 
     public Duration getReceiptTtl() {

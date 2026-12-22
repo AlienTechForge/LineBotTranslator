@@ -30,7 +30,15 @@ public class LineWebhookEventProcessor implements WebhookEventProcessor {
 
     @Override
     public Optional<WebhookReply> process(Event event) {
-        List<Message> response = route(event);
+        return reply(event, route(event));
+    }
+
+    @Override
+    public Optional<WebhookReply> expired(Event event) {
+        return reply(event, single(lineBotController.handleExpiredImageEvent()));
+    }
+
+    private static Optional<WebhookReply> reply(Event event, List<Message> response) {
         if (response == null || response.isEmpty() || !(event instanceof ReplyEvent replyEvent)) {
             return Optional.empty();
         }

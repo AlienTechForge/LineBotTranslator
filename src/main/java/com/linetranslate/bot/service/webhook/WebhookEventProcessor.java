@@ -8,4 +8,9 @@ import com.linecorp.bot.webhook.model.Event;
 public interface WebhookEventProcessor {
 
     Optional<WebhookReply> process(Event event);
+
+    /** The answer to an event that waited too long in the queue and is not processed. */
+    default Optional<WebhookReply> expired(Event event) {
+        return Optional.empty();
+    }
 }

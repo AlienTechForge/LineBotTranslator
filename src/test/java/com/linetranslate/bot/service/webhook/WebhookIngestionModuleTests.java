@@ -382,7 +382,7 @@ class WebhookIngestionModuleTests {
                 "reply-token", imageReply().messages(), "U-private-target");
         WebhookClaim claim = stubReply("event-image-expired", reply);
         WebhookIngestionModule module = new WebhookIngestionModule(
-                receiptStore, eventProcessor, adapter, Runnable::run, properties, meterRegistry);
+                receiptStore, eventProcessor, adapter, Runnable::run, Runnable::run, properties, meterRegistry);
 
         module.ingest(event("event-image-expired", 2_000L, false));
 
@@ -501,6 +501,7 @@ class WebhookIngestionModuleTests {
                 receiptStore,
                 eventProcessor,
                 replySender,
+                executor,
                 executor,
                 properties,
                 meterRegistry);

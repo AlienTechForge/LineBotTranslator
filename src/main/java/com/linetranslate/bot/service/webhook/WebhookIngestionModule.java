@@ -14,6 +14,8 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
 import com.linecorp.bot.webhook.model.Event;
+import com.linecorp.bot.webhook.model.ImageMessageContent;
+import com.linecorp.bot.webhook.model.MessageEvent;
 import com.linetranslate.bot.logging.SafeLog;
 
 import io.micrometer.core.instrument.Counter;
@@ -34,6 +36,7 @@ public class WebhookIngestionModule {
     private final WebhookEventProcessor eventProcessor;
     private final WebhookReplySender replySender;
     private final Executor executor;
+    private final Executor imageExecutor;
     private final WebhookIngestionProperties properties;
     private final Map<WebhookIngestionResult, Counter> ingestionCounters;
     private final Counter processingCompleted;
@@ -47,12 +50,14 @@ public class WebhookIngestionModule {
             WebhookEventProcessor eventProcessor,
             WebhookReplySender replySender,
             @Qualifier("webhookIngestionExecutor") Executor executor,
+            @Qualifier("webhookImageExecutor") Executor imageExecutor,
             WebhookIngestionProperties properties,
             MeterRegistry meterRegistry) {
         this.receiptStore = receiptStore;
         this.eventProcessor = eventProcessor;
         this.replySender = replySender;
         this.executor = executor;
+        this.imageExecutor = imageExecutor;
         this.properties = properties;
         validate(properties);
         this.ingestionCounters = ingestionCounters(meterRegistry);
@@ -72,7 +77,12 @@ public class WebhookIngestionModule {
         }
 
         try {
-            executor.execute(() -> process(envelope, claim));
+            if (isImage(event)) {
+                long queuedAt = System.nanoTime();
+                imageExecutor.execute(() -> process(envelope, claim, waitedTooLong(envelope, queuedAt)));
+            } else {
+                executor.execute(() -> process(envelope, claim, false));
+            }
             increment(WebhookIngestionResult.ACCEPTED);
             return WebhookIngestionResult.ACCEPTED;
         } catch (RejectedExecutionException rejected) {
@@ -83,11 +93,27 @@ public class WebhookIngestionModule {
         }
     }
 
-    private void process(WebhookEventEnvelope envelope, WebhookClaim claim) {
+    private static boolean isImage(Event event) {
+        return event instanceof MessageEvent message && message.message() instanceof ImageMessageContent;
+    }
+
+    private boolean waitedTooLong(WebhookEventEnvelope envelope, long queuedAt) {
+        Duration waited = Duration.ofNanos(System.nanoTime() - queuedAt);
+        if (waited.compareTo(properties.getImageMaxQueueWait()) <= 0) {
+            return false;
+        }
+        log.warn("Webhook image waited too long in the queue, not translated: event={}, waitedSeconds={}",
+                SafeLog.metadata(envelope.eventId()), waited.toSeconds());
+        return true;
+    }
+
+    private void process(WebhookEventEnvelope envelope, WebhookClaim claim, boolean expired) {
         int replyAttempts = 0;
         try {
             receiptStore.markProcessing(claim);
-            var reply = eventProcessor.process(envelope.event());
+            var reply = expired
+                    ? eventProcessor.expired(envelope.event())
+                    : eventProcessor.process(envelope.event());
             if (reply.isPresent()) {
                 replyAttempts = sendWithRetry(reply.orElseThrow());
             }
@@ -239,6 +265,10 @@ public class WebhookIngestionModule {
         }
         if (properties.getReplyRetryBackoff() == null || properties.getReplyRetryBackoff().isNegative()) {
             throw new IllegalArgumentException("Webhook reply retry backoff must be non-negative");
+        }
+        if (properties.getImageMaxQueueWait() == null || properties.getImageMaxQueueWait().isNegative()
+                || properties.getImageMaxQueueWait().isZero()) {
+            throw new IllegalArgumentException("Webhook image queue wait must be positive");
         }
     }
 

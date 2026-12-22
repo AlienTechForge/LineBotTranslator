@@ -79,14 +79,14 @@ docker exec linebot-translator tail -n 100 /app/logs/linebot-translator.log   # 
 | `LAB_TOKEN`（Secret） | 空 | `/lab` 診斷頁的令牌；沒設就不設防，所以只在綁 `127.0.0.1` 時可以不設 |
 | `IMAGE_TRANSLATOR_URL` | `http://127.0.0.1:4041` | Java 呼叫 image-translator 的位址 |
 | `IMAGE_TRANSLATOR_BIND` | `127.0.0.1` | image-translator 的綁定位址，見「開啟 lab 頁面」 |
-| `IMAGE_TRANSLATOR_TIMEOUT` | `PT4M` | Java 等待 `/v1/translations` 的讀取逾時；要大於 `V1_DEADLINE_S`（服務端整體時限 210 秒） |
+| `IMAGE_TRANSLATOR_TIMEOUT` | `PT4M` | Java 等待 `/v1/translations` 的讀取逾時；要大於 `V1_DEADLINE_S`（服務端整體時限 210 秒）。Java 會把它送給服務，服務在它的 10 秒前結束還在跑的外部呼叫並釋放名額 |
 | `CLAUDE_MODEL` | `claude-sonnet-5-5` | Mode A 規劃模型（服務本身未設定時的預設是 `claude-opus-5-5`） |
 | `CLAUDE_JUDGE_MODEL` | `claude-sonnet-5-5` | 視覺 judge 模型 |
 | `OPENROUTER_IMAGE_MODEL` | `google/gemini-3-pro-image` | Mode B 的影像模型 |
 | `OPENROUTER_MONTHLY_BUDGET_USD` | `15` | OpenRouter 每月現金預算（USD）；`0` 不設上限；用完後只跳過 Mode B |
 | `ANTHROPIC_MONTHLY_BUDGET_USD` | `80` | Anthropic 每月預算（USD）；`0` 不設上限；用完後 `/v1` 回 `status: error`、`reason: anthropic_budget` |
 | `SEND_MIN_USABILITY` | `0.60` | 最好的那張圖的 judge usability 低於這個值就不送圖，改傳譯文 |
-| `V1_DEADLINE_S` | `210` | 單一 `/v1/translations` 請求的整體時限（秒） |
+| `V1_DEADLINE_S` | `210` | 單一 `/v1/translations` 請求多久之後不再開始新的工作（秒） |
 | `MODE_A_MIN_GLYPH_PX` | `12` | 來源字高中位數（px）低於它時 Mode B 先跑、Mode A 只在 B 沒做出能送的圖時補跑；`0` 關掉 |
 
 這些與 `OPEN_ROUTE_API_KEY`（image-translator 也用它呼叫 OpenRouter）、`GOOGLE_APPLICATION_CREDENTIALS`（部署腳本放進容器的 Vision 憑證）都是 Java 與 Python 共用的；服務的完整設定見 [`services/image-translator/README.md`](services/image-translator/README.md)。
@@ -195,6 +195,9 @@ Secrets 只作為容器環境變數傳入，不會寫入 image、Repository 或 
 | `LANGUAGE_DETECTION_USE_AI` | `true` | 是否優先使用 AI 偵測來源語言；設為 `false` 則只用本地規則偵測。GitHub 變數留空會回到預設值。 |
 | `LANGUAGE_DETECTION_DEFAULT_CHINESE` | `zh-tw` | 偵測到中文時回報的來源語言代碼；GitHub 變數留空會回到預設值。 |
 | `APP_BROADCAST_TEST_MODE` | `false` | 設為 `true` 時管理員廣播只模擬、不實際推送訊息；GitHub 變數留空會回到預設值。 |
+| `WEBHOOK_IMAGE_THREADS` | `2` | 同時處理的圖片數。圖片與文字分開執行緒與佇列，慢的圖片不會擋住文字；調高會增加記憶體用量 |
+| `WEBHOOK_IMAGE_QUEUE_CAPACITY` | `100` | 圖片等待佇列容量，已滿時回 503 交由 LINE 重送 |
+| `WEBHOOK_IMAGE_MAX_QUEUE_WAIT` | `PT10M` | 圖片最多排隊多久；超過就不翻譯，改回覆請使用者稍後再傳 |
 | `TRANSLATION_ACTION_CLAIM_LEASE` | `PT5M` | 翻譯 action claim 處理中的租約；逾期仍未完成時由下一次點擊原子接手重試，需長於一次翻譯的最長耗時 |
 | `MONGODB_CONNECT_TIMEOUT_MS` | `3000` | Mongo socket 連線 timeout |
 | `MONGODB_READ_TIMEOUT_MS` | `5000` | Mongo socket 讀取 timeout |

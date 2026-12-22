@@ -68,6 +68,11 @@ public class LineBotController {
         }
     }
 
+    /** An image that waited too long for a free worker: say so instead of translating it. */
+    public Message handleExpiredImageEvent() {
+        return renderer.imageQueueExpired();
+    }
+
     public Message handlePostbackEvent(PostbackEvent event) {
         String userId = event.source().userId();
         if (isUnidentified(userId)) {
