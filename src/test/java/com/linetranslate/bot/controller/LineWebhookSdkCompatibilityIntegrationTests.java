@@ -56,7 +56,7 @@ import com.linetranslate.bot.service.webhook.WebhookEventReceiptStore;
 })
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-class LineWebhookSdkCompatibilityTests {
+class LineWebhookSdkCompatibilityIntegrationTests {
 
     private static final String CHANNEL_SECRET = "test-channel-secret";
 
