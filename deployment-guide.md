@@ -54,8 +54,15 @@ Image 的 `HEALTHCHECK`（`/app/healthcheck.sh`，每 10 秒一次，啟動寬�
 docker inspect --format '{{.State.Health.Status}}' linebot-translator   # starting / healthy / unhealthy
 docker exec linebot-translator /app/healthcheck.sh                      # 失敗時印出是哪一項，exit 1
 curl -s http://127.0.0.1:4041/healthz                                    # host network 時可直接從主機打
-docker logs --tail 100 linebot-translator
+docker logs --tail 100 linebot-translator                               # image-translator、entrypoint 與 bot 啟動摘要
+docker exec linebot-translator tail -n 100 /app/logs/linebot-translator.log   # bot 的日誌（正式環境只寫檔案）
 ```
+
+### 日誌與公開的 Actions 紀錄
+
+本 repo 是公開的，Actions 紀錄任何人都看得到。workflow 與 `scripts/deploy.sh` 不得直接印出容器日誌，一律經過 `scripts/summarize-container-logs.sh`，只留行數、等級計數、例外類型名稱與 HTTP 錯誤代碼（`PublicActionsLogTests` 用合成標記檢查）。`Diagnostics` workflow 提供同樣的彙總；要看原文請在主機上執行上面的指令。
+
+部署未通過健康檢查時，失敗的容器會被移除；它的原始輸出會留在 runner 使用者家目錄的 `.linebot-translator/last-failed-deploy.log`（權限 `0600`，只保留最近一次；`DEPLOY_FAILURE_LOG` 可改路徑），bot 的日誌檔則在日誌磁碟區內。
 
 ### 資料磁碟區
 

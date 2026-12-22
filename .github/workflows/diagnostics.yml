@@ -1,24 +1,15 @@
 name: Diagnostics
 
-# Read-only access to the running container's application logs. The logs are already bound by
-# docs/logging-data-policy.md and enforced by ProductionLoggingPolicyTests, so they carry no
-# credentials, user content, OCR results, signed URLs or third-party payloads.
+# This repository is public, so everything a run prints is public. Only counts, exception type names and
+# HTTP error codes are printed; read the raw logs on the deployment host (deployment-guide.md).
 
 on:
   workflow_dispatch:
     inputs:
-      pattern:
-        description: 'Extended regex matched against application log lines'
-        required: true
-        default: 'Image overlay outcome'
       since:
-        description: 'How far back to read (docker logs --since), e.g. 30m, 2h, 1d'
+        description: 'How far back to read the container output, e.g. 30m, 2h, 1d'
         required: false
         default: '2h'
-      lines:
-        description: 'Maximum matching lines to print (hard capped at 200)'
-        required: false
-        default: '40'
 
 permissions:
   contents: read
@@ -29,41 +20,32 @@ concurrency:
 
 jobs:
   logs:
-    name: Application logs
+    name: Application log summary
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 5
     steps:
-      - name: Print matching application log lines
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Summarize the application logs
         env:
           CONTAINER_NAME: ${{ vars.CONTAINER_NAME || 'linebot-translator' }}
-          PATTERN: ${{ inputs.pattern }}
           SINCE: ${{ inputs.since }}
-          LINES: ${{ inputs.lines }}
         run: |
           set -euo pipefail
-
-          limit="$(printf '%s' "$LINES" | tr -cd '0-9')"
-          [ -n "$limit" ] || limit=40
-          [ "$limit" -le 200 ] || limit=200
 
           since="$(printf '%s' "$SINCE" | tr -cd '0-9smhd')"
           [ -n "$since" ] || since=2h
 
           if ! docker inspect --format '{{.State.Running}}' "$CONTAINER_NAME" >/dev/null 2>&1; then
-            echo "Container $CONTAINER_NAME is not present on this runner."
+            echo 'The application container is not present on this runner.'
             exit 1
           fi
 
-          echo "container=$CONTAINER_NAME since=$since limit=$limit"
-          echo "pattern=$PATTERN"
-          echo '---'
+          echo "Container output since $since (image-translator, entrypoint, bot start):"
+          docker logs --since "$since" "$CONTAINER_NAME" 2>&1 | bash scripts/summarize-container-logs.sh
 
-          matched="$(docker logs --since "$since" "$CONTAINER_NAME" 2>&1 \
-            | grep -E -- "$PATTERN" \
-            | tail -n "$limit" || true)"
-
-          if [ -z "$matched" ]; then
-            echo 'No matching log lines in the requested window.'
-          else
-            printf '%s\n' "$matched"
-          fi
+          # In production the bot logs to a file, not to the container output.
+          echo 'Last 2000 lines of the bot log file:'
+          docker exec "$CONTAINER_NAME" tail -n 2000 /app/logs/linebot-translator.log 2>&1 |
+            bash scripts/summarize-container-logs.sh
