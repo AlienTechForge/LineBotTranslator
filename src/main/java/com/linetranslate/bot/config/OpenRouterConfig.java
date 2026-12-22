@@ -40,6 +40,10 @@ public class OpenRouterConfig {
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(60, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
+                // OpenRouter keeps a slow request alive with blanks, so the read timeout alone never
+                // ends it. A text message makes at most two calls (language, translation); two of
+                // these still fit inside the webhook processing lease (5 minutes).
+                .callTimeout(120, TimeUnit.SECONDS)
                 .build();
     }
 

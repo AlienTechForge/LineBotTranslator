@@ -94,6 +94,8 @@ public class ImageTranslatorClient {
                 .addFormDataPart("image", fileName(contentType), RequestBody.create(image, mediaType))
                 .addFormDataPart("target_lang", targetLang)
                 .addFormDataPart("request_id", requestId)
+                // The service ends its own calls before this client stops waiting for them.
+                .addFormDataPart("timeout_s", String.valueOf(properties.getTimeout().toMillis() / 1000.0))
                 .build();
         Request request = authorized(properties.baseUrl() + TRANSLATIONS_PATH).post(body).build();
         try (Response response = call(httpClient, request)) {

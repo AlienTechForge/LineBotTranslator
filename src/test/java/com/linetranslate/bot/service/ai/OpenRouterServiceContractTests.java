@@ -7,8 +7,12 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
@@ -20,6 +24,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linetranslate.bot.service.translation.TranslationStylePreset;
 import com.linetranslate.bot.config.OpenRouterConfig;
+import com.sun.net.httpserver.HttpServer;
 
 import okhttp3.Call;
 import okhttp3.MediaType;
@@ -182,6 +187,44 @@ class OpenRouterServiceContractTests {
                     assertThat(failure.getReason()).isEqualTo("payment_required");
                     assertThat(failure.getMessage()).doesNotContain("secret billing detail");
                 });
+    }
+
+    @Test
+    void aResponseThatOnlyDribblesEndsAtTheCallTimeoutAndIsATimeout() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        // One blank every 100 ms: the read timeout never fires, as with OpenRouter's keep-alive.
+        server.createContext("/", exchange -> {
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream body = exchange.getResponseBody()) {
+                for (int index = 0; index < 100; index++) {
+                    body.write(' ');
+                    body.flush();
+                    Thread.sleep(100);
+                }
+            } catch (IOException | InterruptedException clientLeft) {
+                // the client gave up, which is the point
+            }
+        });
+        server.start();
+        try {
+            OpenRouterConfig config = config();
+            when(config.normalizedApiUrl()).thenReturn("http://127.0.0.1:" + server.getAddress().getPort());
+            OkHttpClient httpClient = new OkHttpClient.Builder()
+                    .readTimeout(2, TimeUnit.SECONDS)
+                    .callTimeout(600, TimeUnit.MILLISECONDS)
+                    .build();
+            OpenRouterService adapter = new OpenRouterService(
+                    config, httpClient, objectMapper, catalog("openai/gpt-4o-mini", Set.of("text")));
+
+            long startedAt = System.nanoTime();
+            assertThatThrownBy(() -> adapter.execute(
+                    AiProviderRequest.translate("openai/gpt-4o-mini", "hello", "zh-TW")))
+                    .isInstanceOfSatisfying(AiProviderException.class, failure ->
+                            assertThat(failure.getOutcome()).isEqualTo(AiProviderException.Outcome.TIMEOUT));
+            assertThat((System.nanoTime() - startedAt) / 1_000_000).isBetween(500L, 5_000L);
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test

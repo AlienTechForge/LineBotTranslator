@@ -1,7 +1,7 @@
 package com.linetranslate.bot.service.ai;
 
 import java.io.IOException;
-import java.net.SocketTimeoutException;
+import java.io.InterruptedIOException;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
@@ -119,7 +119,7 @@ public class OpenRouterService implements AiProviderAdapter {
             }
         } catch (AiProviderException failure) {
             throw failure;
-        } catch (SocketTimeoutException failure) {
+        } catch (InterruptedIOException failure) { // connect, read, write or whole-call timeout
             throw failure(AiProviderException.Outcome.TIMEOUT,
                     "SOCKET_TIMEOUT", providerRequest.model(), correlationId, -1, failure);
         } catch (IOException failure) {
