@@ -76,21 +76,29 @@ wait_for_health() {
     return 1
 }
 
+# This output lands in a public Actions log, so it carries states, exit codes and counts only. The raw log
+# of the failed container (it is removed right after) stays on the deployment host, readable by the runner user.
 report_container_diagnostics() {
     local container="$1"
+    local raw_log="$DEPLOY_FAILURE_LOG"
 
-    log 'Container status at readiness failure:'
-    docker ps -a \
-        --filter "name=^/${container}$" \
-        --format 'name={{.Names}} status={{.Status}} image={{.Image}}' || true
-
-    log 'Recent health checks:'
+    log 'Container state at readiness failure:'
     docker inspect \
-        --format '{{range .State.Health.Log}}{{.Start}} exit={{.ExitCode}} output={{printf "%q" .Output}}{{println}}{{end}}' \
+        --format 'status={{.State.Status}} exit={{.State.ExitCode}} oom_killed={{.State.OOMKilled}} restarts={{.RestartCount}}' \
         "$container" 2>/dev/null || true
 
-    log 'Recent application logs:'
-    docker logs --tail 200 "$container" 2>&1 || true
+    log 'Exit codes of the recent health checks:'
+    docker inspect \
+        --format '{{if .State.Health}}{{range .State.Health.Log}}{{.ExitCode}} {{end}}{{end}}' \
+        "$container" 2>/dev/null || true
+
+    if ! { mkdir -p "$(dirname "$raw_log")" && : > "$raw_log" && chmod 600 "$raw_log"; } 2>/dev/null; then
+        log 'The raw log could not be kept on the host'
+        raw_log="$temporary_directory/raw.log"
+    fi
+    docker logs --tail 2000 "$container" > "$raw_log" 2>&1 || true
+    log 'Log summary (the raw log is kept on the host, see deployment-guide.md):'
+    bash "$(dirname "${BASH_SOURCE[0]}")/summarize-container-logs.sh" < "$raw_log" || true
 }
 
 require_command docker
@@ -108,6 +116,7 @@ PULL_IMAGE="${PULL_IMAGE:-true}"
 OCR_ENABLED="${OCR_ENABLED:-true}"
 OPEN_ROUTE_API_URL="${OPEN_ROUTE_API_URL:-https://openrouter.ai/api/v1}"
 VALIDATE_OPENROUTER_REMOTE="${VALIDATE_OPENROUTER_REMOTE:-true}"
+DEPLOY_FAILURE_LOG="${DEPLOY_FAILURE_LOG:-${HOME:-/var/tmp}/.linebot-translator/last-failed-deploy.log}"
 
 [[ -n "$IMAGE" ]] || fail 'IMAGE must be an immutable image reference'
 validate_identifier 'CONTAINER_NAME' "$CONTAINER_NAME"
