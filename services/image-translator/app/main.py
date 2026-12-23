@@ -7,6 +7,7 @@ header) and `GET /` redirects to `/lab/`. `LAB_TOKEN` gates every lab route; `SE
 from __future__ import annotations
 
 import io
+import ipaddress
 import logging
 import mimetypes
 import re
@@ -155,10 +156,26 @@ async def read_image(file: UploadFile):
         raise HTTPException(415, str(exc)) from exc
 
 
+def is_loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 async def require_token(request: Request) -> None:
-    """When LAB_TOKEN is set every request needs it as ?token= or the X-Lab-Token header."""
-    expected = get_settings().lab_token
+    """When LAB_TOKEN is set every request needs it as ?token= or the X-Lab-Token header.
+
+    Without a LAB_TOKEN the lab answers only while BIND_HOST is a loopback address: on any other address it
+    would hand the paid providers and the stored pictures to whoever can reach the port, so it answers 503.
+    """
+    settings = get_settings()
+    expected = settings.lab_token
     if not expected:
+        if not is_loopback(settings.bind_host):
+            raise HTTPException(status_code=503, detail="the lab is off: set LAB_TOKEN (BIND_HOST is not a loopback address)")
         return
     supplied = request.query_params.get("token") or request.headers.get("x-lab-token") or ""
     if not secrets.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):

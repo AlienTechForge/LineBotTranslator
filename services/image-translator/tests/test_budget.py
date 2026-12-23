@@ -141,6 +141,60 @@ def test_a_failing_write_does_not_fail_the_request(monkeypatch):
     assert budget.add(openrouter_usd=1.0)["openrouter_usd"] == 1.0  # the caller carries on
 
 
+def test_costs_that_could_not_be_written_still_count_and_reach_the_file_later(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_MONTHLY_BUDGET_USD", "2")
+    budget.add(openrouter_usd=0.5, requests=1)
+    real_write = budget._write
+    monkeypatch.setattr(budget, "_write", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))
+    budget.add(openrouter_usd=1.0, anthropic_usd=3.0, requests=1)
+    budget.add(openrouter_usd=0.5, requests=1)
+    assert json.loads(budget.path().read_text())["openrouter_usd"] == 0.5  # the file is behind
+    assert budget.state() == {"month": budget.current_month(), "openrouter_usd": 2.0, "anthropic_usd": 3.0, "requests": 3}
+    assert not budget.allows_openrouter()  # the limit holds although nothing could be written
+    monkeypatch.setattr(budget, "_write", real_write)
+    budget.add(anthropic_usd=0.25)
+    assert json.loads(budget.path().read_text()) == {
+        "month": budget.current_month(), "openrouter_usd": 2.0, "anthropic_usd": 3.25, "requests": 3,
+    }  # fmt: skip
+
+
+def test_a_file_that_cannot_be_read_for_a_moment_does_not_reset_the_month(monkeypatch, data_dir):
+    budget.add(openrouter_usd=4.0, anthropic_usd=9.0, requests=2)
+    real_read = budget.Path.read_text
+
+    def unreadable(self, *args, **kwargs):
+        if self.name == budget.FILE_NAME:
+            raise PermissionError("for a moment")
+        return real_read(self, *args, **kwargs)
+
+    monkeypatch.setattr(budget.Path, "read_text", unreadable)
+    assert budget.state()["openrouter_usd"] == 4.0
+    assert budget.add(openrouter_usd=1.0)["openrouter_usd"] == 5.0
+    monkeypatch.setattr(budget.Path, "read_text", real_read)
+    assert json.loads(budget.path().read_text()) == {"month": budget.current_month(), "openrouter_usd": 5.0, "anthropic_usd": 9.0, "requests": 2}
+    assert sorted(p.name for p in data_dir.iterdir()) == ["budget.json"]  # the readable file was not moved aside
+
+
+def test_a_file_that_cannot_be_read_at_the_start_is_set_aside_before_anything_replaces_it(monkeypatch, data_dir):
+    data_dir.mkdir(parents=True)
+    budget.path().write_text('{"month": "%s", "openrouter_usd": 7.0, "anthropic_usd": 0.0, "requests": 1}' % budget.current_month())
+    real_read = budget.Path.read_text
+    monkeypatch.setattr(budget.Path, "read_text", lambda self, *a, **k: (_ for _ in ()).throw(PermissionError("no")))
+    assert budget.add(openrouter_usd=0.5)["openrouter_usd"] == 0.5
+    monkeypatch.setattr(budget.Path, "read_text", real_read)
+    kept = list(data_dir.glob("budget.json.damaged-*"))
+    assert len(kept) == 1 and json.loads(kept[0].read_text())["openrouter_usd"] == 7.0  # the old numbers are still there
+
+
+def test_a_file_damaged_while_the_process_runs_does_not_reset_the_month(data_dir):
+    budget.add(openrouter_usd=4.0, requests=1)
+    budget.path().write_text("not json")
+    assert budget.state()["openrouter_usd"] == 4.0
+    assert not budget.path().exists() and len(list(data_dir.glob("budget.json.damaged-*"))) == 1
+    budget.add(openrouter_usd=1.0)
+    assert json.loads(budget.path().read_text())["openrouter_usd"] == 5.0
+
+
 def test_a_writer_never_leaves_a_partial_file_for_a_reader(monkeypatch):
     stop = threading.Event()
     bad: list[str] = []

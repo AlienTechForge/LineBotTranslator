@@ -57,15 +57,18 @@ def load_image(data: bytes) -> LoadedImage:
     bytes are passed through untouched.
     """
     try:
-        im = Image.open(io.BytesIO(data))
+        im = Image.open(io.BytesIO(data))  # reads the header only
         fmt = im.format or ""
-        im.load()
     except Exception as exc:  # noqa: BLE001 - Pillow raises many types
         raise ImageError("the file is not a decodable image") from exc
     if fmt not in ALLOWED_FORMATS:
         raise ImageError(f"unsupported image format {fmt or 'unknown'} (use jpg, png or webp)")
-    if im.width * im.height > MAX_PIXELS:
+    if im.width * im.height > MAX_PIXELS:  # before the pixels are decoded: a small file can declare a huge picture
         raise ImageError(f"image is too large ({im.width}x{im.height} px)")
+    try:
+        im.load()
+    except Exception as exc:  # noqa: BLE001 - Pillow raises many types
+        raise ImageError("the file is not a decodable image") from exc
 
     orientation = im.getexif().get(274, 1)
     needs_rotation = orientation not in (0, 1)

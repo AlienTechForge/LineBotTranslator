@@ -54,6 +54,28 @@ def test_lab_without_a_slash_goes_to_the_page_with_its_token(make_client):
     assert client.get("/lab?token=s3cret").status_code == 200
 
 
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.0.2.10", "lab.example"])
+def test_without_a_token_the_lab_is_off_on_an_address_that_is_not_loopback(make_client, host):
+    client = make_client(BIND_HOST=host)
+    for path in ("/lab/", "/lab/api/image-models", "/api/image-models", "/lab/files/0123456789abcdef/a.png"):
+        r = client.get(path, follow_redirects=False)
+        assert r.status_code == 503 and "LAB_TOKEN" in r.text, path
+    assert client.post("/lab/api/jobs", data=form(), files={"file": ("a.png", png_bytes(), "image/png")}).status_code == 503
+    assert client.get("/", follow_redirects=False).status_code == 503
+    assert client.get("/healthz").status_code == 200  # /healthz and /v1 do not depend on LAB_TOKEN
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "::1", "127.0.0.2"])
+def test_without_a_token_the_lab_answers_on_a_loopback_address(make_client, host):
+    assert make_client(BIND_HOST=host).get("/lab/").status_code == 200
+
+
+def test_with_a_token_the_lab_answers_on_any_address(make_client):
+    client = make_client(BIND_HOST="0.0.0.0", LAB_TOKEN="s3cret")
+    assert client.get("/lab/").status_code == 401
+    assert client.get("/lab/?token=s3cret").status_code == 200
+
+
 def test_the_page_only_uses_urls_relative_to_itself(make_client):
     html = TEMPLATE.read_text(encoding="utf-8")
     fetches = re.findall(r"fetch\(url\('([^']+)'", html)

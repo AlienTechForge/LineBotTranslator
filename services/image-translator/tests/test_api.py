@@ -101,6 +101,20 @@ def test_a_decodable_image_in_an_unsupported_format_is_rejected(make_client):
     assert r.status_code == 415 and "unsupported" in r.json()["detail"]
 
 
+def test_a_picture_with_too_many_pixels_is_refused_before_it_is_decoded(make_client, monkeypatch):
+    import struct
+    import zlib
+
+    from PIL import ImageFile
+
+    small = png_bytes()  # 8 bytes of signature, then the IHDR chunk: length, "IHDR", width, height, 5 more bytes, CRC
+    header = b"IHDR" + struct.pack(">II", 9000, 9000) + small[24:29]
+    huge = small[:12] + header + struct.pack(">I", zlib.crc32(header)) + small[33:]
+    monkeypatch.setattr(ImageFile.ImageFile, "load", lambda self: pytest.fail("the pixels were decoded"))
+    r = make_client().post("/api/jobs", files={"file": ("a.png", huge, "image/png")}, data=form())
+    assert r.status_code == 415 and "too large (9000x9000 px)" in r.json()["detail"]
+
+
 def test_uploads_over_20_mb_are_refused(make_client):
     big = b"\x89PNG\r\n\x1a\n" + b"0" * (20 * 1024 * 1024 + 10)
     r = make_client().post("/api/jobs", files={"file": ("a.png", big, "image/png")}, data=form())

@@ -41,7 +41,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from . import budget, fonts, jobs, openrouter, pipeline_a, verify
+from . import budget, claude_units, fonts, jobs, openrouter, pipeline_a, verify
 from . import deadline as deadlines
 from .config import DEFAULT_OUTPUT_SIZE, MODE_A_MIN_REMAINING_S, get_settings
 from .imaging import LoadedImage
@@ -88,8 +88,9 @@ class Ledger:
     """What one request cost; every amount goes to the budget file as soon as it is known.
 
     In mock mode everything counts as 0 (the canned answers come with price-table estimates that were
-    never paid). An unknown price (a model that is not in the price table, or an OpenRouter answer without
-    `usage.cost`) counts as 0 and says so once in the warnings.
+    never paid). A Claude model that is not in the price table counts at the dearest rates of the table
+    (claude_units.ceiling_cost), so the limits keep working after a change of model; an OpenRouter answer
+    without `usage.cost` counts as 0. Both say so once in the warnings.
     """
 
     def __init__(self, warnings: list[str]) -> None:
@@ -99,18 +100,24 @@ class Ledger:
         self._mock = get_settings().mock
         self._said: set[str] = set()
 
-    def _amount(self, usd, what: str, billed: bool) -> float:
+    def _amount(self, usd, what: str, billed: bool, tokens: tuple | None = None) -> float:
         if self._mock:
             return 0.0
         if isinstance(usd, bool) or not isinstance(usd, (int, float)) or usd < 0:
-            if billed and what not in self._said:
+            if not billed:
+                return 0.0
+            counted_as, amount = "as 0", 0.0
+            if tokens is not None and all(type(count) is int and count >= 0 for count in tokens):
+                counted_as, amount = "at the dearest rates of the price table", claude_units.ceiling_cost(*tokens)
+            if what not in self._said:
                 self._said.add(what)
-                self._warnings.append(f"the price of the {what} is unknown: counted as 0 in the budget")
-            return 0.0
+                self._warnings.append(f"the price of the {what} is unknown: counted {counted_as} in the budget")
+            return amount
         return float(usd)
 
-    def anthropic(self, usd, what: str, billed: bool = True) -> float:
-        amount = self._amount(usd, what, billed)
+    def anthropic(self, usd, what: str, billed: bool = True, tokens: tuple | None = None) -> float:
+        """`tokens` is (input, output) of the call: what an unknown price is estimated from."""
+        amount = self._amount(usd, what, billed, tokens)
         self.anthropic_usd += amount
         budget.add(anthropic_usd=amount)
         return amount
@@ -412,6 +419,12 @@ def _note(warnings: list[str], text: str) -> None:
 # ---------------------------------------------------------------- the two modes
 
 
+def _judge_tokens(fields: dict) -> tuple:
+    """(input, output) tokens of the judge call behind `fields` (jobs.check_output); None where it gave none."""
+    record = (fields.get("verification") or {}).get("judge") or {}
+    return record.get("input_tokens"), record.get("output_tokens")
+
+
 def _run_mode_a(
     image: LoadedImage, lang: str, work_dir: Path, source, ledger: Ledger, request_id: str, check_opts: dict
 ) -> Attempt:
@@ -420,12 +433,14 @@ def _run_mode_a(
 
     def on_plan(call) -> None:  # the planner has answered: its text and its cost are ours whatever happens next
         attempt.units = list(call.units)
-        attempt.cost_anthropic += ledger.anthropic(call.cost_usd, "planner")
+        attempt.cost_anthropic += ledger.anthropic(
+            call.cost_usd, "planner", tokens=(call.input_tokens, call.output_tokens)
+        )
 
     def check(png: bytes, size: tuple[int, int]) -> dict:
         fields = jobs.check_output(source, image, png, size, lang, check_opts, structure_checks=False)
         attempt.cost_anthropic += ledger.anthropic(
-            fields.get("judge_cost_usd"), "judge", billed=fields.get("judge_status") == "ok"
+            fields.get("judge_cost_usd"), "judge", billed=fields.get("judge_status") == "ok", tokens=_judge_tokens(fields)
         )
         attempt.judge_ms = fields.get("judge_ms")
         return fields
@@ -460,7 +475,7 @@ def _run_mode_b(
         size = tuple(generated["size"])
         fields = jobs.check_output(source, image, png, size, lang, check_opts, structure_checks=True)
         attempt.cost_anthropic += ledger.anthropic(
-            fields.get("judge_cost_usd"), "judge", billed=fields.get("judge_status") == "ok"
+            fields.get("judge_cost_usd"), "judge", billed=fields.get("judge_status") == "ok", tokens=_judge_tokens(fields)
         )
         attempt.judge_ms = fields.get("judge_ms")
         attempt.png, attempt.size = png, (int(size[0]), int(size[1]))

@@ -30,6 +30,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -56,12 +57,15 @@ import com.linetranslate.bot.service.webhook.WebhookEventReceiptStore;
 })
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-class LineWebhookSdkCompatibilityTests {
+class LineWebhookSdkCompatibilityIntegrationTests {
 
     private static final String CHANNEL_SECRET = "test-channel-secret";
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private MongoTemplate mongoTemplate;
 
     @MockitoBean
     private MessagingApiClient messagingApiClient;
@@ -80,6 +84,14 @@ class LineWebhookSdkCompatibilityTests {
 
     @MockitoBean
     private WebhookEventReceiptStore receiptStore;
+
+    /** A saved administrator list replaces admin.users, and other integration tests save one in the same database. */
+    @BeforeEach
+    void startWithoutSavedRuntimeSettings() {
+        if (mongoTemplate.collectionExists("runtime_settings")) {
+            mongoTemplate.dropCollection("runtime_settings");
+        }
+    }
 
     @BeforeEach
     void allowUniqueClaimsByDefault() {

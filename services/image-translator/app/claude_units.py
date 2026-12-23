@@ -278,6 +278,13 @@ def estimate_cost(model: str, input_tokens: int, output_tokens: int) -> float | 
     return round((input_tokens * price[0] + output_tokens * price[1]) / 1_000_000, 6)
 
 
+def ceiling_cost(input_tokens: int, output_tokens: int) -> float:
+    """USD at the dearest rates of the price table: what the budget counts for a model that has no price."""
+    dearest_in = max(price[0] for price in PRICES_PER_MTOK.values())
+    dearest_out = max(price[1] for price in PRICES_PER_MTOK.values())
+    return round((input_tokens * dearest_in + output_tokens * dearest_out) / 1_000_000, 6)
+
+
 # ---------------------------------------------------------------- parse / validate
 
 
