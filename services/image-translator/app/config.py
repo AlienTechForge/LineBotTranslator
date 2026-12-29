@@ -19,6 +19,10 @@ MAX_BATCH_FILES = 4  # images in one submission (one job each)
 # Output-size tiers of the OpenRouter Image API (`resolution`); "" = leave the provider default
 OUTPUT_SIZES = ("", "1K", "2K", "4K")
 DEFAULT_OUTPUT_SIZE = "2K"  # what the page preselects and the API uses when `output_size` is omitted
+# Which models answer (app/free_llm.py): the Anthropic API, or free providers in the order they are asked
+FREE_LLM_PROVIDERS = ("cloudflare", "groq")
+DEFAULT_CLOUDFLARE_AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
+DEFAULT_GROQ_MODEL = "qwen/qwen3.8-27b"
 REQUEST_TIMEOUT_S = 600.0  # 10 minutes everywhere (SDK, httpx2, uvicorn keep-alive)
 
 # Production API (app/v1.py, app/policy.py, app/budget.py); every one of them can be set in the environment.
@@ -142,6 +146,9 @@ class Settings:
     openrouter_monthly_budget_usd: float = DEFAULT_OPENROUTER_MONTHLY_BUDGET_USD
     anthropic_monthly_budget_usd: float = DEFAULT_ANTHROPIC_MONTHLY_BUDGET_USD
     v1_default_policy: str = DEFAULT_V1_DEFAULT_POLICY  # V1_DEFAULT_POLICY
+    free_llm_providers: tuple[str, ...] = ()  # IMAGE_LLM_PROVIDERS: () = the Anthropic API, else free_llm.PROVIDERS in this order
+    cloudflare_ai_model: str = DEFAULT_CLOUDFLARE_AI_MODEL  # CLOUDFLARE_AI_MODEL
+    groq_model: str = DEFAULT_GROQ_MODEL  # GROQ_MODEL
     ocr_engine: str = DEFAULT_OCR_ENGINE  # OCR_ENGINE: rapidocr | google
     ocr_threads: int = DEFAULT_OCR_THREADS  # OCR_THREADS: CPU threads of the local engine, 1 to 16
     claude_translate_model: str = ""  # CLAUDE_TRANSLATE_MODEL: the Mode C translator ("" = the planner model, CLAUDE_MODEL)
@@ -195,6 +202,12 @@ def _number(name: str, default: float, low: float | None = None, high: float | N
     if (low is not None and value < low) or (high is not None and value > high):
         return default
     return value
+
+
+def _free_llm_providers() -> tuple[str, ...]:
+    """IMAGE_LLM_PROVIDERS, a comma-separated list; `anthropic`, unset or no known name = () (the Anthropic API)."""
+    names = [name.strip() for name in _env("IMAGE_LLM_PROVIDERS").lower().split(",")]
+    return tuple(name for name in dict.fromkeys(names) if name in FREE_LLM_PROVIDERS)
 
 
 def min_rotated_column_px() -> float:
@@ -305,6 +318,9 @@ def get_settings() -> Settings:
             "ANTHROPIC_MONTHLY_BUDGET_USD", DEFAULT_ANTHROPIC_MONTHLY_BUDGET_USD, low=0.0
         ),
         v1_default_policy=v1_default_policy,
+        free_llm_providers=_free_llm_providers(),
+        cloudflare_ai_model=_env("CLOUDFLARE_AI_MODEL", DEFAULT_CLOUDFLARE_AI_MODEL),
+        groq_model=_env("GROQ_MODEL", DEFAULT_GROQ_MODEL),
         ocr_engine=ocr_engine,
         ocr_threads=int(ocr_threads) if ocr_threads == int(ocr_threads) else DEFAULT_OCR_THREADS,
         claude_translate_model=_env("CLAUDE_TRANSLATE_MODEL"),

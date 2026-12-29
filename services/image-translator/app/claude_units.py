@@ -16,11 +16,12 @@ from dataclasses import dataclass, field
 
 from pydantic import ValidationError
 
-from . import deadline
+from . import deadline, free_llm
 from .config import LANGUAGES, MAX_CONCURRENT_CLAUDE, REQUEST_TIMEOUT_S, get_settings
 from .imaging import LoadedImage, to_jpeg_base64
 from .models import ClaudeUnit, ClaudeUnits, ModeError, OcrResult, Word
 from .quoting import quote, unique
+from .redaction import redact
 from .wordlist import check_token_budget, format_word_list
 
 log = logging.getLogger("lab.claude")
@@ -178,6 +179,20 @@ def language_name(code: str) -> str:
     return LANGUAGES.get(code, code)
 
 
+# One more paragraph for a target language whose wording the general prompt leaves too open.
+STYLE_NOTES = {
+    "zh-TW": (
+        "Writing for Taiwan: use the words people in Taiwan use, never mainland China wording "
+        "(追蹤 not 關注, 影片 not 視頻, 訊息 not 信息, 網路 not 網絡, 軟體 not 軟件, 品質 not 質量, 螢幕 not 屏幕, 透過 not 通過). "
+        "Write 你, never 妳. Chat messages sound like a friend typing in Taiwan, signs and notices stay "
+        "polite and short. Decide keep line by line: every Japanese, English or other foreign line is "
+        "translated (keep false), also a very short one and also when most of the picture is Chinese; "
+        "a line of Chinese (no kana) is kept (keep true) and never reworded, also when it is slang or a "
+        "character looks wrong."
+    ),
+}
+
+
 def build_user_text(lang: str, width: int, height: int, word_list: str, feedback: str | None = None) -> str:
     text = (
         f"Target language: {language_name(lang)} ({lang})\n"
@@ -189,6 +204,8 @@ def build_user_text(lang: str, width: int, height: int, word_list: str, feedback
         "---\n"
         f"{word_list}"
     )
+    if lang in STYLE_NOTES:
+        text += "\n---\n" + STYLE_NOTES[lang]
     if feedback:
         text += "\n---\n" + feedback
     return text
@@ -262,6 +279,8 @@ def build_feedback(verification: dict | None, problem_units: list[dict]) -> str:
 
 
 def price_for(model: str) -> tuple[float, float] | None:
+    if free_llm.is_free(model):
+        return (0.0, 0.0)
     if model in PRICES_PER_MTOK:
         return PRICES_PER_MTOK[model]
     for key in sorted(PRICES_PER_MTOK, key=len, reverse=True):
@@ -427,13 +446,38 @@ def _create_with_retries(client, form: str, kwargs: dict, timeout_s: float):
         deadline.sleep(wait_s)
 
 
-def create_message(client, kwargs: dict, timeout_s: float = REQUEST_TIMEOUT_S):
-    """``messages.create`` through the server-side fallback ladder.
+def open_client():
+    """The client `create_message` needs: None on the free route. ModeError when the route in use has no key."""
+    if free_llm.enabled():
+        free_llm.require_key()
+        return None
+    if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
+        raise ModeError("ANTHROPIC_API_KEY is not set")
+    import anthropic
 
-    Tries the ``fallbacks="default"`` form, then the array form, then a plain call; a form the SDK
-    or the API rejects (TypeError / HTTP 400) steps down to the next one. Returns
-    ``(response, form used, one line per rejected form)``. Shared by Mode A and the Mode B judge.
+    return anthropic.Anthropic(max_retries=0)  # create_message times and retries the calls
+
+
+def _rejects_the_form(exc: Exception) -> bool:
+    """True when it is the fallback form that was refused, and not the request (no credit, a bad picture ...)."""
+    if isinstance(exc, TypeError):
+        return True
+    return exc.status_code == 400 and any(word in exc.message.lower() for word in ("fallback", "beta"))
+
+
+def create_message(client, kwargs: dict, timeout_s: float = REQUEST_TIMEOUT_S):
+    """One model call. Returns ``(response, form used, one line per rejected form)``.
+
+    On the free route (``IMAGE_LLM_PROVIDERS``, see free_llm.py) `client` is None, the form is the name of the
+    provider and the response has the same fields as an Anthropic one. Otherwise ``messages.create`` goes through the
+    server-side fallback ladder: the ``fallbacks="default"`` form, then the array form, then a plain call. Only a
+    form that the SDK or the API rejects (TypeError, or an HTTP 400 about the fallbacks) steps down to the next one.
+    Shared by the planner, the Mode C translator and the judge.
     """
+    if client is None:
+        with deadline.slot(CLAUDE_SLOTS):
+            return free_llm.create(kwargs, timeout_s)
+
     import anthropic
 
     attempts: list[str] = []
@@ -441,13 +485,13 @@ def create_message(client, kwargs: dict, timeout_s: float = REQUEST_TIMEOUT_S):
         for form in ("default", "array", "none"):
             try:
                 return _create_with_retries(client, form, kwargs, timeout_s), form, attempts
-            except (TypeError, anthropic.BadRequestError) as exc:
-                # The SDK rejected the keyword, or the API rejected the beta / parameter
-                # combination: step down to the next, simpler form and remember why.
-                attempts.append(f"{form}: {type(exc).__name__}: {str(exc)[:300]}")
-                log.warning("stage=claude fallback form %s rejected (%s)", form, type(exc).__name__)
-            except anthropic.APIStatusError as exc:
-                raise ModeError(f"Claude API error {exc.status_code}: {exc.message}") from exc
+            except (TypeError, anthropic.APIStatusError) as exc:
+                reason = redact(" ".join(str(getattr(exc, "message", exc)).split()))[:300]
+                if not _rejects_the_form(exc):  # every form would get the same answer
+                    log.warning("stage=claude API error %d: %s", exc.status_code, reason)
+                    raise ModeError(f"Claude API error {exc.status_code}: {reason}") from exc
+                attempts.append(f"{form}: {type(exc).__name__}: {reason}")  # step down to the next, simpler form
+                log.warning("stage=claude fallback form %s rejected (%s: %s)", form, type(exc).__name__, reason)
             except anthropic.APIConnectionError as exc:
                 raise ModeError(f"Claude API connection error: {exc}") from exc
     raise ModeError("Claude request was rejected in every form: " + " | ".join(attempts))
@@ -499,11 +543,7 @@ def _plan_once(
             notes=notes,
         )
 
-    import anthropic
-
-    if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
-        raise ModeError("ANTHROPIC_API_KEY is not set")
-
+    client = open_client()
     messages, sent_size, word_tokens, warning = _build_messages(image, ocr, lang, feedback)
     kwargs = {
         "model": settings.claude_model,
@@ -515,7 +555,6 @@ def _plan_once(
             "effort": EFFORT,
         },
     }
-    client = anthropic.Anthropic(max_retries=0)  # create_message times and retries the calls
     response, used_form, attempts = create_message(client, kwargs)
 
     stop_reason = getattr(response, "stop_reason", None)

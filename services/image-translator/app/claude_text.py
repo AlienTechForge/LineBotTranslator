@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -246,11 +245,7 @@ def translate_units(
         call.output_tokens = sum(len(a["translation"]) + len(a["short"]) + 24 for a in answers.values()) // 3
         call.cost_usd = claude_units.estimate_cost(model, call.input_tokens, call.output_tokens)
     else:
-        if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
-            raise ModeError("ANTHROPIC_API_KEY is not set")
-        import anthropic
-
-        client = anthropic.Anthropic(max_retries=0)  # create_message times and retries the calls
+        client = claude_units.open_client()
         image_block = None
         if settings.mode_c_image_context:
             b64, sent = to_jpeg_base64(image.pil, TEXT_IMAGE_SIDE, quality=TEXT_IMAGE_QUALITY)

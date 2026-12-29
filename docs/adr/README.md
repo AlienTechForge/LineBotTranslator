@@ -31,3 +31,4 @@ ADR 記錄已確立、會限制後續設計的決策。Domain 名稱與不變量
 | [0016](0016-proxied-translated-image-delivery.md) | Accepted | 翻譯圖片以受限 proxy 直接輸出；木雷短網址為管理員可切換 Adapter。 |
 | [0017](0017-image-translation-through-the-image-translator-service.md) | Accepted | 圖片交給同容器的 image-translator 服務翻譯並回傳圖片；移除 Java 端 OCR 與覆寫管線；服務只在 liveness。 |
 | [0018](0018-read-pictures-with-a-local-ocr-engine.md) | Accepted | 圖上的字改在服務內以 RapidOCR 讀取，Google Vision 留作可切換的備案；`/v1` 預設只跑 Mode A。 |
+| [0019](0019-translate-pictures-with-free-model-providers.md) | Accepted | 圖片的規劃與判定改走免費的 OpenAI 相容供應商（Cloudflare Workers AI，Groq 備援）；Anthropic 可用設定切回。 |

@@ -199,9 +199,17 @@ def test_falls_back_to_plain_messages_create_when_the_sdk_rejects_the_keyword(se
 
 def test_every_form_rejected_reports_all_attempts(setup):
     image, ocr, install = setup
-    install({"default": bad_request("a"), "array": bad_request("b"), "none": bad_request("c")})
-    with pytest.raises(ModeError, match="every form"):
+    install({"default": bad_request("fallbacks: a"), "array": bad_request("betas: b"), "none": bad_request("fallbacks: c")})
+    with pytest.raises(ModeError, match="every form.*fallbacks: a.*betas: b"):
         claude_units.request_units(image, ocr, "en")
+
+
+def test_a_request_the_api_refuses_is_not_sent_again_in_the_other_forms_and_the_log_says_why(setup, caplog):
+    image, ocr, install = setup
+    fake = install({"default": bad_request("Your credit balance is too low to access the Anthropic API.")})
+    with pytest.raises(ModeError, match="Claude API error 400: Your credit balance is too low"):
+        claude_units.request_units(image, ocr, "en")
+    assert len(fake.calls) == 1 and "credit balance is too low" in caplog.text
 
 
 def test_refusal_is_an_error_for_mode_a(setup):

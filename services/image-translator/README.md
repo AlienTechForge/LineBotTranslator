@@ -190,7 +190,7 @@
 ## 預算
 
 - 數字記在 `<LAB_DATA_DIR>/budget.json`：`{"month": "2026-10", "openrouter_usd": 3.21, "anthropic_usd": 12.5, "requests": 87}`。月份是 **Asia/Taipei 的日曆月**（固定 UTC+8，不依賴時區資料庫）；進入新月份的第一次讀寫從 0 開始。寫入是原子的（同目錄暫存檔 → `fsync` → `os.replace`），程序內有一把鎖；壞掉的檔案會被改名成 `budget.json.damaged-<時間>` 再從 0 算。**程序自己也記著已經算進去的數字**：寫檔失敗（例如磁碟滿了），或檔案在執行中變得讀不到、壞掉，本月的數字都不會退回 0，上限照樣有效，下一次寫得進去時整筆補寫回檔案；只有重啟會忘掉沒寫進檔案的部分。所以執行中把檔案改小不會生效，要重啟。
-- **每個嘗試的費用在知道的當下就加進去**：OpenRouter 用回應的 `usage.cost`；Claude 的規劃（含覆蓋補翻）與 judge 用價目表（`claude_units.PRICES_PER_MTOK`）依 tokens 估算；**價目表沒有的 Claude 模型用表內最貴的費率估算**（`claude_units.ceiling_cost`，寧可高估：換模型之後上限仍然有效），OpenRouter 的回應沒有 `usage.cost` 時算 0；兩種都在 `warnings` 提醒。`LAB_MOCK=1` 時一律算 0，但檔案照寫。judge 呼叫成功之後才失敗（例如 JSON 不合 schema）的那一筆錢不會被記到。
+- **每個嘗試的費用在知道的當下就加進去**：OpenRouter 用回應的 `usage.cost`；Claude 的規劃（含覆蓋補翻）與 judge 用價目表（`claude_units.PRICES_PER_MTOK`）依 tokens 估算；**價目表沒有的 Claude 模型用表內最貴的費率估算**（`claude_units.ceiling_cost`，寧可高估：換模型之後上限仍然有效），免費供應商的模型算 0，OpenRouter 的回應沒有 `usage.cost` 時算 0；兩種都在 `warnings` 提醒。`LAB_MOCK=1` 時一律算 0，但檔案照寫。judge 呼叫成功之後才失敗（例如 JSON 不合 schema）的那一筆錢不會被記到。
 - 上限：`OPENROUTER_MONTHLY_BUDGET_USD`（預設 15）、`ANTHROPIC_MONTHLY_BUDGET_USD`（預設 80），**0 = 不設上限**。`budget.allows_openrouter()`／`allows_anthropic()` 是「已用 < 上限」（剛好用完就不准）。沒有每個使用者的限制。
 - OpenRouter 用完：不再跑 Mode B（`reason` 見上表）。Anthropic 用完：整個請求 `status: error`、`reason: anthropic_budget`，**什麼都不呼叫**。
 - 上限是軟的：一個在還有空間時開始的請求會跑完，就算中途用完；同時開始的兩個請求可能都通過檢查。
@@ -235,8 +235,8 @@ curl -s -H 'X-Service-Token: dev-token' -F image=@sample.png -F target_lang=zh-T
 
 ## 隱私
 
-- 只有**縮小後的圖片**（長邊最多 1568 px 的 JPEG，Mode B 最多 2048 px）與 OCR 文字會送到 Anthropic 與 OpenRouter（Mode B 才會用到 OpenRouter）；原圖本身在本機讀字，不送出去，只有 `OCR_ENGINE=google` 時才送給 Google Vision。
-- INFO 等級的 log 沒有任何 OCR 文字、譯文、圖片資料、令牌或金鑰：只有請求 id、狀態、模式、判定與數字。測試會檢查。每個請求的 `stage=v1` 那一行帶 `attempts=A:garbled+score/0.10,B:numbers+score/0.60`（每個嘗試的模式、判定、usability；沒跑的是 `A:skipped(small_text)`，失敗的是 `B:error`）與 `glyph_px=`（字高中位數，沒有 OCR 時是 `-`）；策略每個嘗試結束時另寫一行 `stage=policy request=… mode=A verdict=… usability=… coverage=… ms=… cost=…`（跳過是 `skipped=…`，失敗只有例外的類別名 `error=OSError`，不含訊息）。錯誤訊息進 `attempts[].error` 之前會遮掉已知的金鑰（`redaction.py`，含 `SERVICE_TOKEN`）。
+- 只有**縮小後的圖片**（長邊最多 1568 px 的 JPEG，Mode B 最多 2048 px）與 OCR 文字會送到 `IMAGE_LLM_PROVIDERS` 選用的模型供應商，Mode B 才會另外送到 OpenRouter；原圖本身在本機讀字，不送出去，只有 `OCR_ENGINE=google` 時才送給 Google Vision。
+- INFO 等級的 log 沒有任何 OCR 文字、譯文、圖片資料、令牌或金鑰：只有請求 id、狀態、模式、判定與數字。測試會檢查。每個請求的 `stage=v1` 那一行帶 `attempts=A:garbled+score/0.10,B:numbers+score/0.60`（每個嘗試的模式、判定、usability；沒跑的是 `A:skipped(small_text)`，失敗的是 `B:error`）與 `glyph_px=`（字高中位數，沒有 OCR 時是 `-`）；策略每個嘗試結束時另寫一行 `stage=policy request=… mode=A verdict=… usability=… coverage=… ms=… cost=…`（跳過是 `skipped=…`，失敗只有例外的類別名 `error=OSError`，不含訊息）。錯誤訊息進 `attempts[].error` 之前會遮掉已知的金鑰（`redaction.py`，含 `SERVICE_TOKEN`）。模型供應商拒絕請求時，WARNING 會寫出 HTTP 狀態與它的錯誤訊息（同樣遮掉金鑰、最多 300 字），不含請求內容。
 - 來源圖不寫進硬碟；回傳的圖與記錄只留 `V1_RETENTION_MINUTES` 分鐘。
 
 ## 這個 PR 沒有驗證的
@@ -395,9 +395,28 @@ docker inspect linebot-translator --format '{{range .Config.Env}}{{println .}}{{
 
 輸出的整行就是金鑰，請只貼進 `.env`，不要貼到聊天或 issue。
 
+### 免費模型（`IMAGE_LLM_PROVIDERS`；正式機的預設）
+
+規劃、Mode C 翻譯與 judge 都從 `claude_units.create_message` 呼叫模型。`IMAGE_LLM_PROVIDERS` 決定它往哪裡送：
+
+- `anthropic`（程式的預設）：Anthropic API，見下一節。
+- `cloudflare,groq`：免費供應商，**依序**嘗試。`app/free_llm.py` 把同一份請求（prompt、圖片、JSON schema）改寫成 OpenAI 相容的 chat completions，再把回應包成原本的形狀；本文件其他地方寫的「Claude」都由這個模型擔任，`CLAUDE_*` 的型號不使用。
+
+| 供應商 | 金鑰 | 模型 | 免費額度（2026-12 的方案） |
+| --- | --- | --- | --- |
+| `cloudflare`（Workers AI） | `CLOUDFLARE_AI_TOKEN`（只要「Workers AI Read」權限）、`CLOUDFLARE_ACCOUNT_ID` | `CLOUDFLARE_AI_MODEL` | 每天 10,000 Neurons，00:00 UTC 重置；實測一張截圖約 65–110 |
+| `groq` | `GROQ_API_KEY` | `GROQ_MODEL` | 每分鐘 8,000 tokens、每天 100 次；一張圖要 2 次以上，只當備援 |
+
+- **換下一個供應商**：沒有金鑰就略過；被拒絕、逾時（一次最多 150 秒）、答案被截斷或空白時換下一個。400、401、402、403 不重送；408、429、5xx 與連線失敗重試一次，`retry-after` 太久而且還有下一個時直接換。全部失敗時錯誤訊息列出每一個的原因（HTTP 狀態與供應商的說明），log 的 `stage=free-llm` 也有。
+- **費用記 0**：記錄裡的模型名稱是 `<供應商>:<模型>`（`served_model`），`fallback_form` 是供應商的名字。`price_for` 認得這種名稱；本月 Anthropic 預算用完也不影響這條路。額度用完時供應商回錯誤，不會扣款；**帳戶升級成付費方案之後，超額就會計費**。
+- **隱私**：縮小後的圖與 OCR 文字會送到選用的供應商。Workers AI 不保留也不拿內容訓練；Groq 要先在 Data Controls 為 Inference APIs 開啟 Zero Data Retention。
+- 推理一律關閉（同一張圖開推理約慢 6 倍、用掉 6 倍額度），`temperature` 是 0，並要求 JSON 寫成一行（這些模型預設會縮排，多花約三成輸出 tokens）。
+
+目標語言是 `zh-TW` 時，請求會多一段台灣用語的要求（`claude_units.STYLE_NOTES`），兩條路都有。
+
 ### Anthropic 金鑰（Mode A 的規劃，以及兩個 Mode 的視覺 judge）
 
-`ANTHROPIC_API_KEY` 填進 `.env`。Mode A 預設模型 `claude-opus-5-5`（`CLAUDE_MODEL`；**擁有者目前的 `.env` 設的是 `claude-sonnet-5-5`**，所以第 5 輪的真實圖片結果是 Sonnet 規劃的，換回預設的 Opus 之後行為可能不同）；judge 預設 `claude-sonnet-5-5`（`CLAUDE_JUDGE_MODEL`）。沒有這支金鑰時 Mode A 不能用；Mode B 照常生成，但每次嘗試的 judge 顯示 `unavailable`，判定是 `unverified`（不會重試；OCR 警告仍會顯示）。
+只有 `IMAGE_LLM_PROVIDERS` 是 `anthropic`（或沒設）才需要。`ANTHROPIC_API_KEY` 填進 `.env`。Mode A 預設模型 `claude-opus-5-5`（`CLAUDE_MODEL`；**擁有者目前的 `.env` 設的是 `claude-sonnet-5-5`**，所以第 5 輪的真實圖片結果是 Sonnet 規劃的，換回預設的 Opus 之後行為可能不同）；judge 預設 `claude-sonnet-5-5`（`CLAUDE_JUDGE_MODEL`）。沒有這支金鑰時 Mode A 不能用；Mode B 照常生成，但每次嘗試的 judge 顯示 `unavailable`，判定是 `unverified`（不會重試；OCR 警告仍會顯示）。
 
 ### MinIO（給審閱者的連結；選填）
 
@@ -420,7 +439,12 @@ docker inspect linebot-translator --format '{{range .Config.Env}}{{println .}}{{
 | `OCR_THREADS` | `4` | 本機 OCR 一次辨識最多用幾個 CPU 執行緒（1–16）；`google` 不看它。 |
 | `GOOGLE_APPLICATION_CREDENTIALS` | compose：`/run/secrets/linebot.json` | 只有 `OCR_ENGINE=google` 才會讀：Vision 服務帳戶 JSON 的路徑（容器內）。正式 bot 用的是同一個變數名稱。 |
 | `VISION_CREDENTIALS_FILE` | 空 | 方法 2 才用：主機上的 JSON 路徑，掛到 `/secrets/vision.json`。 |
-| `ANTHROPIC_API_KEY` | 無 | Mode A 的規劃、Mode C 的翻譯與視覺 judge 需要。沒有的話 Mode A、Mode C 失敗、judge 顯示 `unavailable`（不影響生成與 OCR 警告）。 |
+| `IMAGE_LLM_PROVIDERS` | `anthropic`（正式部署：`cloudflare,groq`） | 規劃、Mode C 翻譯與 judge 的模型：`anthropic`，或免費供應商 `cloudflare`、`groq` 的清單（逗號分隔，依序嘗試）。不認得的名字會被略過，一個都不認得時是 `anthropic`。見「免費模型」。 |
+| `CLOUDFLARE_AI_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` | 無 | Cloudflare Workers AI 的 API token 與帳戶 ID；清單裡有 `cloudflare` 才會讀。 |
+| `CLOUDFLARE_AI_MODEL` | `@cf/google/gemma-4-26b-a4b-it` | Workers AI 的模型；要能看圖並支援 JSON schema。 |
+| `GROQ_API_KEY` | 無 | Groq 的 API key；清單裡有 `groq` 才會讀。 |
+| `GROQ_MODEL` | `qwen/qwen3.8-27b` | Groq 的模型。 |
+| `ANTHROPIC_API_KEY` | 無 | `IMAGE_LLM_PROVIDERS=anthropic` 時，Mode A 的規劃、Mode C 的翻譯與視覺 judge 需要。沒有的話 Mode A、Mode C 失敗、judge 顯示 `unavailable`（不影響生成與 OCR 警告）。 |
 | `CLAUDE_MODEL` | `claude-opus-5-5` | Mode A 規劃用的模型（程式與 `.env.example` 的預設是 `claude-opus-5-5`；擁有者目前的 `.env` 設的是 `claude-sonnet-5-5`）。價目表只有 `claude-opus-5-5`（4 / 20 USD per 百萬 tokens）、`claude-sonnet-5-5`（2 / 10）、`claude-haiku-5-5`（0.10 / 0.50）；其他型號只顯示 tokens。 |
 | `CLAUDE_JUDGE_MODEL` | `claude-sonnet-5-5` | 視覺 judge 用的模型（每次嘗試一次呼叫，見「視覺審查」）。價目表同上，其他型號只顯示 tokens、不估費用。 |
 | `MODE_A_RETRY` | `1` | Mode A 的判定不是 `pass` 時，帶著 judge 的發現再請 Claude 規劃一次（頁面有同名的勾選框，可以逐次覆蓋）。`0` 關掉。 |
@@ -1010,7 +1034,7 @@ lab 的 API（路徑現在在 `/lab` 底下：`POST /lab/api/batches`、`POST /l
 - 擦字器欄出現 `telea (lama unavailable: ModuleNotFoundError)`：映像或環境沒裝 `onnxruntime`（`pip install -r requirements-inpaint.txt`）；`ModelDownloadError`：模型檔不在 `INPAINT_MODEL_PATH` 又下載不了（網路、`INPAINT_MODEL_URL`）；`ChecksumMismatch`：下載的檔案和 `INPAINT_MODEL_SHA256` 不一致。失敗會記住 5 分鐘，修好之後重啟服務最快。
 - `skipped: erase residue`：擦了兩次還是有東西留在原處（灰色髒斑、鬼影），這個 unit 保持原文（寧可看得到原文也不要髒斑）；看 unit 的 `erase_residue`（佔比）、`inpaint`（哪個擦字器）與 `erase_reason`。門檻是 `erase.py` 的常數（`RESIDUE_MAX_SHARE`、`RESIDUE_DILATE_PX`、`RESIDUE_NOISE_K`）。
 - Mode B：`the model returned no image (it said: ...)`：該模型沒有輸出圖片，換一個模型，或把 `OPENROUTER_IMAGE_API` 設成 `images` / `chat` 試另一條路。
-- 判定是 `unverified`：judge 不可用（沒設 `ANTHROPIC_API_KEY`、Claude API 錯誤、被拒絕、JSON 不合 schema）、被關掉，或沒有輸出圖；頁面會寫原因。這不影響生成與 OCR 警告，只是這次沒有判定也不會重試；補好金鑰後重跑。
+- 判定是 `unverified`：judge 不可用（沒有模型的金鑰、API 錯誤、被拒絕、JSON 不合 schema）、被關掉，或沒有輸出圖；頁面會寫原因。這不影響生成與 OCR 警告，只是這次沒有判定也不會重試；補好金鑰後重跑。
 - 判定不是 `pass` 但圖看起來沒問題：看 judge 的問題清單與 `where`（它指出的區域）。judge 可能誤報；以眼睛為準，必要時把 `CLAUDE_JUDGE_MODEL` 換成別的型號比較。
 - Mode A 的某個 unit 周圍出現方塊或髒斑：看 unit 表的「擦除（原因）」與 JSON 的 `erase_reason`、`erase_ring_color`、`erase_fill`。`ring …` 開頭的原因表示環帶不同意，已經改走 inpaint；`box only: no usable ring` 表示框四周沒有可用的像素，只能信框內。
 - 同一個表格的字級還是不一致：看 JSON 的 `group`（規劃有沒有把它們分到同一組）與 `group_size_broken`（有的 unit 放不進共同字級，保留了自己較小的字級）。

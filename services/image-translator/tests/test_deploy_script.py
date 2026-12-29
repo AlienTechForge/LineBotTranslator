@@ -84,6 +84,30 @@ def test_a_missing_key_stops_the_deployment_before_it_touches_docker(deploy, set
     assert done.returncode == 1 and f"Required runtime setting is missing: {missing}" in done.stderr and calls == ""
 
 
+CLOUDFLARE = {"CLOUDFLARE_AI_TOKEN": "c", "CLOUDFLARE_ACCOUNT_ID": "i"}
+
+
+@pytest.mark.parametrize("groq", [None, "", "g"])
+def test_the_free_route_needs_the_keys_of_its_first_provider_only(deploy, groq):
+    done, _, env, _ = deploy(IMAGE_LLM_PROVIDERS="cloudflare, Groq", ANTHROPIC_API_KEY=None, GROQ_API_KEY=groq, **CLOUDFLARE)
+    assert done.returncode == 0, done.stderr
+    assert "CLOUDFLARE_AI_TOKEN=c" in env and "CLOUDFLARE_ACCOUNT_ID=i" in env and "IMAGE_LLM_PROVIDERS=cloudflare, Groq" in env
+    assert ("GROQ_API_KEY is not set: groq is not used" in done.stdout) is not bool(groq)
+
+
+@pytest.mark.parametrize(
+    "settings, problem",
+    [
+        ({"IMAGE_LLM_PROVIDERS": "cloudflare,groq", "CLOUDFLARE_AI_TOKEN": "c"}, "setting is missing: CLOUDFLARE_ACCOUNT_ID"),
+        ({"IMAGE_LLM_PROVIDERS": "groq,cloudflare", **CLOUDFLARE}, "setting is missing: GROQ_API_KEY"),
+        ({"IMAGE_LLM_PROVIDERS": "cloudfare"}, "unknown provider: cloudfare"),
+    ],
+)
+def test_a_free_route_that_cannot_work_stops_the_deployment(deploy, settings, problem):
+    done, calls, _, _ = deploy(**settings)
+    assert done.returncode == 1 and problem in done.stderr and calls == ""
+
+
 def test_no_key_of_the_pictures_is_needed_when_they_are_off(deploy):
     done, calls, _, _ = deploy(OCR_ENABLED="false", OCR_ENGINE="google", ANTHROPIC_API_KEY=None)
     assert done.returncode == 0 and "linebot-translator-secrets" not in calls

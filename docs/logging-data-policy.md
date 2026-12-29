@@ -8,6 +8,7 @@
 - 文字、OCR 結果、模型回應與圖片資料的長度，不包含內容
 - AI provider、model、HTTP status、處理時間與功能是否可用
 - 已移除帳密、query string 與 fragment 的服務 endpoint
+- image-translator 的模型供應商拒絕請求時：HTTP status 與回應裡的錯誤訊息欄位（遮掉金鑰、合成一行、最多 300 字），不含請求內容與其餘 response body
 - 例外類型與 cause 類型鏈，不包含例外訊息或 stack trace
 - 未預期內部錯誤（不屬於已知 OCR、provider、資料庫等失敗的 `RuntimeException`）的 stack frames（類別、方法、行號）；必須以 `SafeLog.redacted(...)` 取得移除所有例外訊息與 suppressed exception、只留類型名稱的副本再交給 logger
 
