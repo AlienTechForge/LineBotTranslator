@@ -52,6 +52,9 @@ RUN --mount=type=bind,source=services/image-translator/requirements-runtime.txt,
 # image-translator 程式（templates 在 app/ 內；測試不放進映像）
 COPY --chown=app:app services/image-translator/app /app/image-translator/app
 
+# 本機讀字：核對套件內三個模型檔的 SHA-256 並實際讀一張合成圖，任何一項不對就讓建置失敗
+RUN cd /app/image-translator && PYTHONDONTWRITEBYTECODE=1 /opt/image-translator/bin/python -m app.local_ocr
+
 # 啟動腳本與健康檢查
 COPY --chown=app:app --chmod=0755 docker/entrypoint.sh /app/entrypoint.sh
 COPY --chown=app:app --chmod=0755 docker/healthcheck.sh /app/healthcheck.sh

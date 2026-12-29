@@ -10,3 +10,5 @@ Pillow==13.0.0
 pydantic==2.14.4
 httpx2==2.18.1
 minio==7.2.20
+rapidocr==3.10.1
+onnxruntime==1.32.0

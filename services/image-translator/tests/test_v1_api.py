@@ -328,7 +328,7 @@ def test_the_mode_b_model_reaches_the_policy(client, monkeypatch):
     post(client, mode_b_model="vendor/image-9", policy="both", target_lang="ja")
     assert seen["mode_b_model"] == "vendor/image-9" and seen["policy"] == "both" and seen["lang"] == "ja"
     post(client)
-    assert seen["mode_b_model"] is None and seen["policy"] == "a_then_b"
+    assert seen["mode_b_model"] is None and seen["policy"] == "a_only"  # V1_DEFAULT_POLICY
 
 
 # ---------------------------------------------------------------- lookups and retention

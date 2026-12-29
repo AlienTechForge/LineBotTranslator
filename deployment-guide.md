@@ -87,9 +87,21 @@ docker exec linebot-translator tail -n 100 /app/logs/linebot-translator.log   # 
 | `ANTHROPIC_MONTHLY_BUDGET_USD` | `80` | Anthropic 每月預算（USD）；`0` 不設上限；用完後 `/v1` 回 `status: error`、`reason: anthropic_budget` |
 | `SEND_MIN_USABILITY` | `0.60` | 最好的那張圖的 judge usability 低於這個值就不送圖，改傳譯文 |
 | `V1_DEADLINE_S` | `210` | 單一 `/v1/translations` 請求多久之後不再開始新的工作（秒） |
-| `MODE_A_MIN_GLYPH_PX` | `12` | 來源字高中位數（px）低於它時 Mode B 先跑、Mode A 只在 B 沒做出能送的圖時補跑；`0` 關掉 |
+| `MODE_A_MIN_GLYPH_PX` | `12` | 來源字高中位數（px）低於它時 Mode B 先跑、Mode A 只在 B 沒做出能送的圖時補跑（只有策略 `a_then_b` 看它）；`0` 關掉 |
+| `OCR_ENGINE` | `rapidocr` | 圖上的字由誰讀：`rapidocr`（容器內的本機引擎，免費、不需要憑證、圖片不送出去）或 `google`（Google Cloud Vision，`GOOGLE_CREDENTIALS_JSON` 必填） |
+| `OCR_THREADS` | `4` | 本機 OCR 一次辨識最多用幾個 CPU 執行緒（1–16） |
+| `V1_DEFAULT_POLICY` | `a_only` | 圖片翻譯的策略（Java 不指定策略）：`a_only` 只跑 Mode A；`a_then_b` 在 A 沒過時再跑付費的 Mode B |
 
-這些與 `OPEN_ROUTE_API_KEY`（image-translator 也用它呼叫 OpenRouter）、`GOOGLE_APPLICATION_CREDENTIALS`（部署腳本放進容器的 Vision 憑證）都是 Java 與 Python 共用的；服務的完整設定見 [`services/image-translator/README.md`](services/image-translator/README.md)。
+這些與 `OPEN_ROUTE_API_KEY`（image-translator 也用它呼叫 OpenRouter）、`GOOGLE_APPLICATION_CREDENTIALS`（`OCR_ENGINE=google` 時部署腳本放進容器的 Vision 憑證）都是 Java 與 Python 共用的；服務的完整設定見 [`services/image-translator/README.md`](services/image-translator/README.md)。
+
+### 換回 Google Vision 或先 A 再 B
+
+不用改程式，也不用回復舊版：改 Actions Variables，再重新執行最近一次成功的 `CI/CD` 部署（或等下一次部署）。
+
+- 圖片讀字改回 Google：`OCR_ENGINE=google`，並確認 Secret `GOOGLE_CREDENTIALS_JSON` 仍在。沒有它部署會在動容器之前就停止。
+- 圖片翻譯改回「A 沒過就跑 Mode B」：`V1_DEFAULT_POLICY=a_then_b`（會用到 OpenRouter 的額度）。
+
+只改 Secret 或 Variable 不會動到正在跑的容器，要部署之後才生效。`rapidocr` 時部署腳本不建立、不掛載憑證的 volume，但也不刪除既有的 volume 與 Secret，所以隨時可以換回去。
 
 ### 開啟 lab 頁面
 
@@ -112,7 +124,7 @@ JVM heap 上限是容器記憶體的 60%（`MaxRAMPercentage=60.0`），其餘�
 - Failsafe 執行 `*IntegrationTests`，對隔離 MongoDB 與 MinIO 驗證 unavailable、recovery、readiness 與實際讀寫流程。
 - 分層規則：`*Tests` 必須在沒有任何基礎設施的機器上以 `./mvnw test` 全數通過；任何需要 MongoDB 或 MinIO 的測試（包含斷言 readiness `mongo` component 為 `UP` 的 health endpoint 測試）都命名為 `*IntegrationTests`，交由 Failsafe 執行。
 - `verify` lifecycle 會 compile、執行兩層測試並建立 Spring Boot JAR；workflow 另行確認 packaged JAR 存在。
-- 「Verify production image runtime」步驟會建置正式 image，確認字型（`fc-match "Noto Sans CJK TC"`）、`/app/app.jar` 與 `/app/entrypoint.sh` 存在，並在 image 內只啟動 Python 那一半（`LAB_MOCK=1`）：確認 `cv2`、`PIL`、`anthropic`、`google.cloud.vision`、`fastapi` 都能匯入，`/healthz` 回應，且一張合成 PNG 的 `/v1/translations` 回 `status: image`。Java 那一半需要 MongoDB，不在這裡啟動。
+- 「Verify production image runtime」步驟會建置正式 image，確認字型（`fc-match "Noto Sans CJK TC"`）、`/app/app.jar` 與 `/app/entrypoint.sh` 存在，並在 image 內只啟動 Python 那一半（`LAB_MOCK=1`）：確認 `cv2`、`PIL`、`anthropic`、`google.cloud.vision`、`fastapi` 都能匯入，`/healthz` 回應，且一張合成 PNG 的 `/v1/translations` 回 `status: image`。Java 那一半需要 MongoDB，不在這裡啟動。同一個 image 另外在沒有網路的容器（`--network none`）裡執行 `python -m app.local_ocr`：核對 OCR 模型檔並讀一張圖，證明本機辨識不需要下載；`publish` 在推送與部署之前對要發佈的 image 再做一次。
 - 獨立的 `Image translator tests` job 以 Python 3.12（`actions/setup-python`）安裝 `services/image-translator/requirements.txt`（執行期套件 `requirements-runtime.txt` 加上 `pytest`）並執行 `pytest -q`；`publish` 需要它與 Maven job 都成功。映像本身只安裝 `requirements-runtime.txt`，不含 `pytest`。
 - provider、LINE reply、圖片翻譯服務（以 `MockWebServer` 取代）與 storage 邊界在 focused tests 使用 mocks/adapters，不讀 production Secrets，也不呼叫付費 API。
 - 測試失敗時 Actions 會保留 Surefire 與 Failsafe reports 7 天；成功時不建立多餘 artifact。
@@ -137,7 +149,7 @@ Self-hosted runner 必須：
 - `MONGODB_URI`
 - `MONGODB_DATABASE`
 - `OPEN_ROUTE_API_KEY`
-- `GOOGLE_CREDENTIALS_JSON`，當 `OCR_ENABLED` 為 `true`（預設值，見 Actions Variables）時必要
+- `GOOGLE_CREDENTIALS_JSON`，只有 `OCR_ENABLED` 為 `true` 而且 `OCR_ENGINE` 為 `google` 時必要（預設的 `rapidocr` 不需要）
 - `ANTHROPIC_API_KEY`，當 `OCR_ENABLED` 為 `true` 時必要（image-translator 的規劃與視覺 judge；沒設定時部署腳本在動容器之前就停止）
 
 依功能設定：
@@ -150,7 +162,7 @@ Self-hosted runner 必須：
 - `MINIO_ENDPOINT`、`MINIO_ACCESS_KEY`、`MINIO_SECRET_KEY`、`MINIO_BUCKET_NAME`
 - `DWZ_API_TOKEN`，當管理員啟用木雷短網址時必要
 
-Secrets 只作為容器環境變數傳入，不會寫入 image、Repository 或 Actions artifact。Google service account JSON 會以權限 `0400` 儲存在 Docker volume，掛載至 `/run/secrets/linebot.json`。
+Secrets 只作為容器環境變數傳入，不會寫入 image、Repository 或 Actions artifact。`OCR_ENGINE=google` 時，Google service account JSON 會以權限 `0400` 儲存在 Docker volume，掛載至 `/run/secrets/linebot.json`；預設的 `rapidocr` 不寫入也不掛載它。
 
 ## MongoDB 憑證輪替
 
@@ -185,7 +197,7 @@ Secrets 只作為容器環境變數傳入，不會寫入 image、Repository 或 
 | `HOST_PORT` | `4040` | 非 host network 時的宿主機 port |
 | `HEALTH_TIMEOUT_SECONDS` | `120` | 等待 readiness 的最長秒數 |
 | `JAVA_TOOL_OPTIONS` | `-XX:MaxRAMPercentage=60.0 -XX:+ExitOnOutOfMemoryError` | 容器 JVM 參數；覆寫時應保留 heap 上限與 OOM 結束設定，並為同一容器的 Python 程序留出記憶體 |
-| `IMAGE_TRANSLATOR_URL`、`IMAGE_TRANSLATOR_BIND`、`IMAGE_TRANSLATOR_TIMEOUT`、`CLAUDE_MODEL`、`CLAUDE_JUDGE_MODEL`、`OPENROUTER_IMAGE_MODEL`、`OPENROUTER_MONTHLY_BUDGET_USD`、`ANTHROPIC_MONTHLY_BUDGET_USD`、`SEND_MIN_USABILITY`、`V1_DEADLINE_S`、`MODE_A_MIN_GLYPH_PX` | 見「單一容器」的設定表 | image-translator 與 Java 呼叫它的設定 |
+| `IMAGE_TRANSLATOR_URL`、`IMAGE_TRANSLATOR_BIND`、`IMAGE_TRANSLATOR_TIMEOUT`、`CLAUDE_MODEL`、`CLAUDE_JUDGE_MODEL`、`OPENROUTER_IMAGE_MODEL`、`OPENROUTER_MONTHLY_BUDGET_USD`、`ANTHROPIC_MONTHLY_BUDGET_USD`、`SEND_MIN_USABILITY`、`V1_DEADLINE_S`、`MODE_A_MIN_GLYPH_PX`、`OCR_ENGINE`、`OCR_THREADS`、`V1_DEFAULT_POLICY` | 見「單一容器」的設定表 | image-translator 與 Java 呼叫它的設定 |
 | `OPEN_ROUTE_MODEL_NAME` | `openai/gpt-4o-mini` | OpenRouter 全域預設模型 slug |
 | `OPEN_ROUTE_API_URL` | `https://openrouter.ai/api/v1` | OpenRouter API base URL |
 | `OPEN_ROUTE_HTTP_REFERER` | `https://github.com/AlienTechForge/LineBotTranslator` | 送往 OpenRouter 的 `HTTP-Referer` 標頭。未設定使用預設值；設為 `none`（不分大小寫）則不送出此標頭（空白變數與未設定相同，會回到預設值）。本機 `.env` 留空也不送出。 |
@@ -218,8 +230,8 @@ Secrets 只作為容器環境變數傳入，不會寫入 image、Repository 或 
 | `MINIO_READ_TIMEOUT_MS` | `5000` | MinIO API 讀取 timeout |
 | `LINE_PUSH_FALLBACK_ENABLED` | `true` | reply token 過期時是否改用 push 傳送答案；push 消耗官方帳號每月訊息額度，reply 不消耗 |
 | `LINE_PUSH_FALLBACK_DAILY_LIMIT` | `100` | 每日（UTC+8）最多備援 push 次數，重啟後歸零；可用 `/admin quota` 查看額度與今日用量 |
-| `OCR_ENABLED` | `true` | 圖片翻譯的總開關（沿用這個名稱）的部署預設值；設為 `false` 則不啟動 image-translator，圖片訊息回「圖片翻譯功能目前已停用」，部署也不再需要 `GOOGLE_CREDENTIALS_JSON` 與 `ANTHROPIC_API_KEY`。管理員可用 `/admin config ocr [on\|off]` 動態切換。GitHub 變數留空會回到預設值。 |
-| `GOOGLE_VISION_TIMEOUT_MS` | `60000` | 已不再使用：Java 端的 Vision OCR 已移除（image-translator 自己呼叫 Vision）。部署腳本仍會傳入，下次整理 workflow 時移除 |
+| `OCR_ENABLED` | `true` | 圖片翻譯的總開關（沿用這個名稱）的部署預設值；設為 `false` 則不啟動 image-translator，圖片訊息回「圖片翻譯功能目前已停用」，部署也不再需要 `ANTHROPIC_API_KEY`（以及 `OCR_ENGINE=google` 時的 `GOOGLE_CREDENTIALS_JSON`）。管理員可用 `/admin config ocr [on\|off]` 動態切換。GitHub 變數留空會回到預設值。 |
+| `GOOGLE_VISION_TIMEOUT_MS` | `60000` | 已不再使用：Java 端的 Vision OCR 已移除（圖上的字由 image-translator 讀）。部署腳本仍會傳入，下次整理 workflow 時移除 |
 
 ### 每日用量上限
 
@@ -262,7 +274,7 @@ domain。啟用指令：`/admin config short-url on`；停用使用 `off`。
 
 ## 手動部署
 
-伺服器已有 `.env`、`linebot.json` 且已登入 GHCR 時，可在 checkout 根目錄執行：
+伺服器已有 `.env`（`OCR_ENGINE=google` 時還要 `linebot.json`）且已登入 GHCR 時，可在 checkout 根目錄執行：
 
 ```bash
 ./run-on-server.sh

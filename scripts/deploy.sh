@@ -17,6 +17,11 @@ is_true() {
     esac
 }
 
+# The pictures are read inside the container unless OCR_ENGINE is google: only then does it need the credentials.
+uses_google_vision() {
+    is_true "$OCR_ENABLED" && [[ "${OCR_ENGINE,,}" == google ]]
+}
+
 require_command() {
     command -v "$1" >/dev/null 2>&1 || fail "Required command is unavailable: $1"
 }
@@ -116,6 +121,7 @@ IMAGE_TRANSLATOR_DATA_VOLUME="${IMAGE_TRANSLATOR_DATA_VOLUME:-linebot-image-tran
 HEALTH_TIMEOUT_SECONDS="${HEALTH_TIMEOUT_SECONDS:-120}"
 PULL_IMAGE="${PULL_IMAGE:-true}"
 OCR_ENABLED="${OCR_ENABLED:-true}"
+OCR_ENGINE="${OCR_ENGINE:-rapidocr}"
 OPEN_ROUTE_API_URL="${OPEN_ROUTE_API_URL:-https://openrouter.ai/api/v1}"
 VALIDATE_OPENROUTER_REMOTE="${VALIDATE_OPENROUTER_REMOTE:-true}"
 DEPLOY_FAILURE_LOG="${DEPLOY_FAILURE_LOG:-${HOME:-/var/tmp}/.linebot-translator/last-failed-deploy.log}"
@@ -147,8 +153,10 @@ if is_true "$VALIDATE_OPENROUTER_REMOTE"; then
     validate_openrouter
 fi
 
-if is_true "$OCR_ENABLED"; then
+if uses_google_vision; then
     require_value GOOGLE_CREDENTIALS_JSON
+fi
+if is_true "$OCR_ENABLED"; then
     require_value ANTHROPIC_API_KEY
 fi
 
@@ -196,6 +204,9 @@ runtime_keys=(
     OPEN_ROUTE_CATALOG_TTL
     OPEN_ROUTE_CATALOG_WARMUP
     OCR_ENABLED
+    OCR_ENGINE
+    OCR_THREADS
+    V1_DEFAULT_POLICY
     GOOGLE_VISION_TIMEOUT_MS
     ANTHROPIC_API_KEY
     CLAUDE_MODEL
@@ -288,7 +299,7 @@ if is_true "$PULL_IMAGE"; then
 fi
 
 credential_arguments=()
-if is_true "$OCR_ENABLED"; then
+if uses_google_vision; then
     docker volume create "$CREDENTIALS_VOLUME" >/dev/null
     printf '%s' "$GOOGLE_CREDENTIALS_JSON" |
         docker run --rm -i --user 0:0 --entrypoint sh \

@@ -20,7 +20,7 @@
 | `image` | 是 | 檔案：`image/jpeg`、`image/png`、`image/webp`，最大 20 MB，其餘限制同 `imaging.load_image`（可解碼、60 MP 以下） |
 | `target_lang` | 是 | BCP-47 語言碼（`zh-TW`、`en`、`ja` …），格式 `^[A-Za-z]{2,8}([-_][A-Za-z0-9]{1,8}){0,3}$`；已知的碼與常見寫法會被正規化（見「語言」），不認識的碼照用並在 `warnings` 提醒 |
 | `request_id` | 否 | `^[A-Za-z0-9_-]{1,64}$`；沒給就產生 32 個十六進位字元。記錄還在保留期限內時再送同一個 id 回 409 |
-| `policy` | 否 | `a_then_b`（預設）、`a_only`、`b_only`、`both`（A 與 B 都跑，挑最好的）；見「策略」 |
+| `policy` | 否 | `a_then_b`、`a_only`、`b_only`、`both`（A 與 B 都跑，挑最好的）；沒給或空白時用 `V1_DEFAULT_POLICY`（預設 `a_only`）；見「策略」 |
 | `mode_b_model` | 否 | 覆蓋 Mode B 的影像模型；驗證同 lab 的模型 id（`^[A-Za-z0-9._:/@+-]{1,120}$`）。沒給用 `OPENROUTER_IMAGE_MODEL`（`google/gemini-3-pro-image`） |
 | `timeout_s` | 否 | 呼叫端自己會等幾秒（正數）。服務在這個時間的 10 秒前結束所有還在跑的呼叫並回答；沒給就用 `V1_DEADLINE_S` 加 20 秒。見「策略」的整體時限 |
 
@@ -101,11 +101,11 @@
 - `status`：`image`（有圖可送）、`text_only`（改傳譯文）、`no_text`（圖上沒有字）、`error`（做不出來）。`tier`：`clean` 或 `warned`（只有 `status: image` 才有，其餘是 `null`）。`reason` 與 `mode`（`A`／`B`，採用的是哪一個）見下表。`target_lang` 是實際使用的語言碼（正規化之後）。
 - `verdict`、`usability`、`coverage`：被採用的那一張圖的 judge 判定（`pass`、`numbers+score` …，見「判定規則」）、可用度與完成度（0–1）；沒有圖時是 `null`。`text_only` 也帶著，說明為什麼不送圖。
 - `image`：`{"path", "width", "height", "bytes"}`，只有 `status: image` 才有（否則 `null`）；`path` 用同一個令牌 GET 就是 PNG。
-- `source`：`{"width", "height", "words", "median_glyph_px"}`，Vision 讀到的來源圖尺寸（px）、有字的 word 數，以及有字的 word 的字框高度中位數（`Word.box_height`，一位小數；一個字框都沒有時是 `0.0`）。Vision 沒有結果（失敗，或請求在 Vision 之前就結束）時是 `null`。這是**新增的欄位**：`schema_version` 仍是 1，Java 忽略未知欄位。`median_glyph_px` 低於 `MODE_A_MIN_GLYPH_PX` 時 Mode A 不先跑（見「字太小」）。
-- `text.source_language`：Vision 偵測到的來源語言（`ja`、`en` …，偵測不出來是 `null`）；`text.recognized_text`：Vision 對來源圖的全文（保留換行）；`text.translated_text`：Mode A 規劃出來的 unit **依規劃給的閱讀順序、每個 unit 一行**（翻譯的 unit 用譯文，`keep` 的 unit〔價格、數字、品牌名〕用原文，unit 自己的換行保留；譯文是空的就顯示原文）。**OCR 碎片不會出現**（`policy._is_fragment`）：整行沒有字母、數字或中日韓字（只有標點符號）、只有一個非中日韓的字元（`2`、`C`、`-`）、三個字元以內而括號只有一邊（`さい)`）的行都丟掉，連續重複的行只留一行；如果每一行都被丟掉，就回傳沒過濾的全文（過濾不會把回覆變成空的）。Mode A 的規劃從來沒有回答（沒跑、或在規劃前就失敗）時是 `null`。Mode A 的規劃有回答、之後才在畫圖時失敗，`translated_text` 仍然有。
+- `source`：`{"width", "height", "words", "median_glyph_px"}`，OCR 讀到的來源圖尺寸（px）、有字的 word 數，以及有字的 word 的字框高度中位數（`Word.box_height`，一位小數；一個字框都沒有時是 `0.0`）。**`OCR_ENGINE=rapidocr`（預設）的一個 word 是一整行**，所以 `words` 是行數、`median_glyph_px` 是行框的高度（實測約為字高的 1.2–1.5 倍）；`google` 的一個 word 是一個字詞。OCR 沒有結果（失敗，或請求在 OCR 之前就結束）時是 `null`。這是**新增的欄位**：`schema_version` 仍是 1，Java 忽略未知欄位。`median_glyph_px` 低於 `MODE_A_MIN_GLYPH_PX` 時 Mode A 不先跑（見「字太小」）。
+- `text.source_language`：來源語言（`ja`、`en` …，判斷不出來是 `null`；`google` 用 Vision 的偵測結果，`rapidocr` 不偵測語言，由文字的種類推測，所以拉丁字母的語言大多顯示 `en`）；`text.recognized_text`：OCR 對來源圖的全文（保留換行）；`text.translated_text`：Mode A 規劃出來的 unit **依規劃給的閱讀順序、每個 unit 一行**（翻譯的 unit 用譯文，`keep` 的 unit〔價格、數字、品牌名〕用原文，unit 自己的換行保留；譯文是空的就顯示原文）。**OCR 碎片不會出現**（`policy._is_fragment`）：整行沒有字母、數字或中日韓字（只有標點符號）、只有一個非中日韓的字元（`2`、`C`、`-`）、三個字元以內而括號只有一邊（`さい)`）的行都丟掉，連續重複的行只留一行；如果每一行都被丟掉，就回傳沒過濾的全文（過濾不會把回覆變成空的）。Mode A 的規劃從來沒有回答（沒跑、或在規劃前就失敗）時是 `null`。Mode A 的規劃有回答、之後才在畫圖時失敗，`translated_text` 仍然有。
 - `judge`：被採用那張圖的 judge 摘要 `{"summary", "altered_numbers", "untranslated_major", "legibility_major"}`（後三者是 judge 紀錄裡的項目：被改的數字、`major` 的沒翻文字、`major` 的亂碼）；judge 沒有答案時是 `null`。
 - `costs`：這個請求花的錢 `{"anthropic_usd", "openrouter_usd", "total_usd"}`（Mock 模式一律 0）。`budget`：寫入這個請求之後本月的用量與上限（見「預算」）。
-- `timings_ms`：`ocr`（來源圖 Vision）、`mode_a`、`mode_b`（含各自的 judge；沒跑的是 `null`）、`judge`（所有 judge 的合計）、`total`。
+- `timings_ms`：`ocr`（讀來源圖的字，含排隊；`rapidocr` 的第一個請求另含載入模型）、`mode_a`、`mode_b`（含各自的 judge；沒跑的是 `null`）、`judge`（所有 judge 的合計）、`total`。
 - `attempts`：每個模式一筆 `{"mode", "verdict", "usability", "cost_usd", "elapsed_ms", "error", "skipped", "selected"}`。`error` 是失敗原因（已遮掉金鑰）；`skipped` 是這個模式沒跑的原因（`policy_a_only`、`policy_b_only`、`small_text`、`openrouter_budget`、`anthropic_budget`、`deadline`）；A 通過而 B 根本沒必要跑時，不會有 B 那一筆。`attempts` 的順序是**實際執行的順序**：字太小時 B 在前、A 在後（A 沒跑就是 `skipped: small_text`）。
 - `warnings`：給人看的提醒（最多 30 則）：未知語言、缺字型、右到左文字、價格未知、Mode B 為什麼被跳過、某個模式失敗、judge 提到但不計入 Mode A 判定的版面問題、Mode A 的排版提醒（例如多少個直排欄太窄而保持原樣）。
 
@@ -116,7 +116,7 @@
 | `image` | `clean` | `a_pass` | Mode A 的判定是 `pass`（意味著 usability ≥ 0.80），直接用，Mode B 不跑 |
 | `image` | `clean` 或 `warned` | `b_better` | 兩張圖裡 Mode B 的**比較能送出**（`clean` > `warned` > 送不出去；同一層級才比 `verify.attempt_key`；完全平手給 A，見「策略」） |
 | `image` | `warned` | `a_better` | A 沒過、B 也做出了圖，但 A 的圖比較能送出（或完全平手） |
-| `image` | `clean` 或 `warned` | `a_failed` | Mode A 沒做出圖（例外、Vision 失敗），採用 Mode B 的圖 |
+| `image` | `clean` 或 `warned` | `a_failed` | Mode A 沒做出圖（例外、OCR 失敗），採用 Mode B 的圖 |
 | `image` | `warned` | `b_failed` | A 的圖沒過，Mode B 失敗，只好用 A 的圖 |
 | `image` | `warned` | `policy_a_only` | A 的圖沒過，但 `policy=a_only` 不准跑 B |
 | `image` | `clean` 或 `warned` | `policy_b_only` | `policy=b_only`：沒跑 Mode A，採用 Mode B 的圖 |
@@ -126,9 +126,9 @@
 | `image` | `clean` 或 `warned` | `small_text` | 來源字太小（`source.median_glyph_px` 低於 `MODE_A_MIN_GLYPH_PX`，策略 `a_then_b`）：Mode B 先跑，它的圖可以送出，Mode A 完全沒跑（`attempts` 有 `A` `skipped: small_text`） |
 | `text_only` | `null` | `below_threshold` | 所有圖都送不出去，最好的那張 usability 低於 `SEND_MIN_USABILITY`（0.60）：Java 改傳 `text.translated_text` |
 | `text_only` | `null` | `unverified` | 有圖，但 judge 沒有答案（沒金鑰、API 錯誤…）：不敢送，改傳譯文 |
-| `no_text` | `null` | `no_text` | Vision 在來源圖上找不到任何字 |
+| `no_text` | `null` | `no_text` | OCR 在來源圖上找不到任何字 |
 | `error` | `null` | `both_failed` | Mode A 與 Mode B 都失敗 |
-| `error` | `null` | `a_failed` | `policy=a_only` 且 Mode A 失敗（B 不准跑） |
+| `error` | `null` | `a_failed` | 策略是 `a_only`（沒給 `policy` 時的預設）且 Mode A 失敗，包括 OCR 失敗（B 不准跑） |
 | `error` | `null` | `b_failed` | `policy=b_only` 且 Mode B 失敗（A 沒跑）；或字太小、B 失敗、而且之後沒時間（或沒預算）跑 A |
 | `error` | `null` | `below_threshold` | **字太小**：B 的圖低於 `SEND_MIN_USABILITY`，而且之後沒時間（剩餘不到 `MODE_A_MIN_REMAINING_S`＝120 秒，或 Anthropic 預算用完）跑 A，所以沒有規劃出來的譯文可以改傳。`verdict`、`usability`、`judge` 仍帶著 B 的結果；`attempts` 有 `A` `skipped: deadline`（或 `anthropic_budget`） |
 | `error` | `null` | `unverified` | 同上，但 B 的圖 judge 沒有答案 |
@@ -160,10 +160,12 @@
 
 ## 策略：先 A 再 B，三個層級
 
+**請求沒有指定 `policy` 時用 `V1_DEFAULT_POLICY`，預設 `a_only`**：只跑下面的第 1–3 步，Mode A 的圖沒過 judge 也不跑 Mode B（圖還能送就是 `warned`，不能送就改傳譯文），所以不花 OpenRouter 的錢。要恢復「A 沒過就跑 B」，把 `V1_DEFAULT_POLICY` 設成 `a_then_b`。以下是 `a_then_b` 的完整流程。
+
 `app/policy.py` 的 `run(image, target_lang, policy, request_id, deadline)`：
 
-1. **Vision 讀來源圖一次**（`jobs.SourceOcr`，Mode A 與兩個 judge 共用）。沒有字：`status: no_text`。Vision 失敗：Mode A 做不了，Mode B 與它的 judge 照樣可以。讀完算出**字高中位數**（有字的 word 的 `box_height` 中位數，一位小數；沒有字框的 word 不算，整張都沒有字框時是 `0.0`），寫進回應的 `source.median_glyph_px`。
-2. **Mode A**（Vision 字框 → Claude 規劃 → 擦除 → Pillow 畫字，見後面各節）加 judge；**不自己重試**（lab 的那一次重試由 Mode B 取代）；覆蓋補翻照舊。judge 對 Mode A **不計 `rows`**（見「第 7 輪的修正」）。**例外：字太小時 Mode A 不先跑**，見下面「字太小」。
+1. **OCR 讀來源圖一次**（`jobs.SourceOcr`，Mode A 與兩個 judge 共用；引擎見「文字辨識引擎」）。沒有字：`status: no_text`。OCR 失敗：Mode A 做不了，Mode B 與它的 judge 照樣可以。讀完算出**字高中位數**（有字的 word 的 `box_height` 中位數，一位小數；沒有字框的 word 不算，整張都沒有字框時是 `0.0`），寫進回應的 `source.median_glyph_px`。
+2. **Mode A**（OCR 字框 → Claude 規劃 → 擦除 → Pillow 畫字，見後面各節）加 judge；**不自己重試**（lab 的那一次重試由 Mode B 取代）；覆蓋補翻照舊。judge 對 Mode A **不計 `rows`**（見「第 7 輪的修正」）。**例外：字太小時 Mode A 不先跑**，見下面「字太小」。
 3. Mode A 判定 `pass`：`image`／`clean`／`a_pass`，結束。
 4. 否則，當策略允許、OpenRouter 本月預算還有空間、時限剩下至少 `MODE_B_MIN_REMAINING_S`（90 秒）、而且 Anthropic 預算還有空間（Mode B 的 judge 要用）：**Mode B 一次生成**（`google/gemini-3-pro-image`，2K，不重試）加 judge。**最多這兩個嘗試，沒有更多重試。**
 5. **選結果：先看哪一張送得出去。** 兩個嘗試都做出圖時，排名是 `clean`（判定 `pass`）> `warned`（usability ≥ `SEND_MIN_USABILITY`，0.60；剛好 0.60 算）> 送不出去（低於門檻，或沒有判定）；只有**在同一個層級裡**才用 `verify.attempt_key`（有判定的先於沒判定的；`numbers`、`rows`、`garbled`、`partial`、`score` 五項依序，不失敗的贏；usability；coverage），完全平手給 A。被採用的那一張：`clean` → 附圖；`warned` → 附圖（Java 加一行警語）；送不出去 → `text_only`（`below_threshold` 或 `unverified`）。沒有任何嘗試做出圖：`error`。
@@ -181,9 +183,9 @@
 
 整體時限 `V1_DEADLINE_S`（預設 210 秒，從請求開始算）：超過之後**不再開始新的工作**，回傳目前最好的結果。已經在跑的呼叫另有硬性期限（`app/deadline.py`）：呼叫端用 `timeout_s` 說自己等多久時，是 `timeout_s` 減 10 秒；沒說時是 `V1_DEADLINE_S` 加 20 秒。等名額、重試前的等待與每個 Anthropic／Vision／OpenRouter 呼叫都只能用剩下的時間，到了就放棄並釋放名額。關掉連線只結束本機的工作，供應商可能仍會完成並計費已開始的那一次，這種費用不會進預算檔。一個模式裡的錯誤不會殺掉另一個。
 
-`policy`：`a_then_b`（預設，上面這套）；`a_only`（只跑 A；A 沒過也不跑 B）；`b_only`（不跑 A，只跑 B）；`both`（A 與 B 都跑，不管 A 有沒有過，挑最好的；預算與時限的規則照樣適用）。
+`policy`：`a_then_b`（上面這套）；`a_only`（`V1_DEFAULT_POLICY` 的預設；只跑 A，A 沒過也不跑 B）；`b_only`（不跑 A，只跑 B）；`both`（A 與 B 都跑，不管 A 有沒有過，挑最好的；預算與時限的規則照樣適用）。
 
-**輸出圖的 OCR 在正式 API 裡不跑**：lab 對每張輸出圖多打一次 Vision 只為了「OCR 警告」，那些警告不影響判定；正式 API 省掉它（少一次 Google 呼叫與一個可能卡住的步驟）。所以 `/v1` 整個請求只有一次 Vision（來源圖）。
+**輸出圖的 OCR 在正式 API 裡不跑**：lab 對每張輸出圖多讀一次字只為了「OCR 警告」，那些警告不影響判定；正式 API 省掉它（少一次辨識與一個可能卡住的步驟）。所以 `/v1` 整個請求只讀一次字（來源圖）。
 
 ## 預算
 
@@ -233,7 +235,7 @@ curl -s -H 'X-Service-Token: dev-token' -F image=@sample.png -F target_lang=zh-T
 
 ## 隱私
 
-- 只有**縮小後的圖片**（長邊最多 1568 px 的 JPEG，Mode B 最多 2048 px）與 OCR 文字會送到 Anthropic 與 OpenRouter；原圖本身只送給 Google Vision。
+- 只有**縮小後的圖片**（長邊最多 1568 px 的 JPEG，Mode B 最多 2048 px）與 OCR 文字會送到 Anthropic 與 OpenRouter（Mode B 才會用到 OpenRouter）；原圖本身在本機讀字，不送出去，只有 `OCR_ENGINE=google` 時才送給 Google Vision。
 - INFO 等級的 log 沒有任何 OCR 文字、譯文、圖片資料、令牌或金鑰：只有請求 id、狀態、模式、判定與數字。測試會檢查。每個請求的 `stage=v1` 那一行帶 `attempts=A:garbled+score/0.10,B:numbers+score/0.60`（每個嘗試的模式、判定、usability；沒跑的是 `A:skipped(small_text)`，失敗的是 `B:error`）與 `glyph_px=`（字高中位數，沒有 OCR 時是 `-`）；策略每個嘗試結束時另寫一行 `stage=policy request=… mode=A verdict=… usability=… coverage=… ms=… cost=…`（跳過是 `skipped=…`，失敗只有例外的類別名 `error=OSError`，不含訊息）。錯誤訊息進 `attempts[].error` 之前會遮掉已知的金鑰（`redaction.py`，含 `SERVICE_TOKEN`）。
 - 來源圖不寫進硬碟；回傳的圖與記錄只留 `V1_RETENTION_MINUTES` 分鐘。
 
@@ -329,22 +331,43 @@ LAB_MOCK=1 python -m app          # 或設好環境變數後直接 python -m app
 pytest -q                         # 單元測試 + mock 端到端（全部離線）
 ```
 
-> CI（`.github/workflows/ci-cd.yml` 的 `Image translator tests`）用 Python 3.12 安裝 `requirements.txt` 並跑 `pytest -q`；本機 3.12 與 3.13 都可以。`requirements-runtime.txt` 是正式映像安裝的執行期套件（不含 `pytest`），`requirements.txt` 是它加上 `pytest`。 `requirements-inpaint.txt`（第 8 輪）是 `requirements-runtime.txt` 加上 `onnxruntime`，只給要用 LaMa 的環境（lab 的 `Dockerfile` 會裝；正式映像與 CI 的 pytest 都不裝，測試用假的 ONNX session）。
+> CI（`.github/workflows/ci-cd.yml` 的 `Image translator tests`）用 Python 3.12 安裝 `requirements.txt` 並跑 `pytest -q`；本機 3.12 與 3.13 都可以。`requirements-runtime.txt` 是正式映像安裝的執行期套件（不含 `pytest`），`requirements.txt` 是它加上 `pytest`。 `requirements-inpaint.txt`（第 8 輪）是 `requirements-runtime.txt` 加上同一版的 `onnxruntime`，給要用 LaMa 的環境（lab 的 `Dockerfile`）；`onnxruntime` 現在也是本機 OCR 的執行期套件，所以兩個檔案的版本必須一致（測試會檢查）。LaMa 的測試仍用假的 ONNX session，本機 OCR 的測試用真的引擎。
 
 ## 憑證怎麼給
 
-### Google Vision（預設：直接掛正式機的 volume，不複製、不落地）
+### 文字辨識引擎（`OCR_ENGINE`）
 
-`scripts/deploy.sh` 會把 Vision 服務帳戶 JSON 放在 Docker volume `linebot-translator-secrets`，檔案是 `/run/secrets/linebot.json`（owner uid 10001、權限 0400）。
+來源圖上的字由誰讀，由 `OCR_ENGINE` 決定；其他流程（規劃、擦除、排版、judge）完全相同，本文件其他地方寫的「Vision 字框」「Vision 讀來源圖」都是指這一步的結果。
+
+| 值 | 在哪裡讀 | 費用與憑證 | 一個 `Word` 是什麼 |
+| --- | --- | --- | --- |
+| `rapidocr`（預設） | 同一個程序裡（`app/local_ocr.py`：RapidOCR 3.10.1 + ONNX Runtime，PP-OCRv6 模型隨套件安裝） | 免費，不需要任何憑證，圖片不離開主機 | 一整行文字 |
+| `google` | Google Cloud Vision `document_text_detection` | 依 Google 計價，需要服務帳戶 JSON（見下一節） | 一個字詞 |
+
+本機引擎的行為：
+
+- **不下載任何東西**：直接載入套件裡的三個模型檔；檔案不見或壞掉時這次辨識失敗（Mode A 失敗），不會改去網路上抓。三個檔案的 SHA-256 寫在 `local_ocr.MODELS`，由 `python -m app.local_ocr` 與 pytest 核對：正式映像在建置時執行一次（核對模型、讀一張三行字的圖，不對就建置失敗），CI 與部署前再於斷網的容器裡各跑一次。
+- **第一次用到才載入**，所以啟動與 `/healthz` 不受影響；載入失敗不會被記住，下一個請求會再試。
+- **一次只讀一張圖**（`READ_SLOT`），其餘排隊；排隊時間算在請求的時限內，時限到了就放棄（`reason: deadline`）。`OCR_THREADS`（預設 4）是一次辨識最多用幾個 CPU 執行緒；ONNX Runtime 的執行緒等待時不空轉，否則三個模型的執行緒池會多吃好幾顆核心。
+- **上下顛倒的行**：方向分類的信心至少 `UPSIDE_DOWN_MIN_SCORE`（0.98）才把那一行轉 180 度；套件預設的 0.9 會把一些正常的行轉過去，讀成亂碼。
+- **沒有語言資訊**：引擎不回報語言，`text.source_language` 與 lab「OCR 警告」的來源語言都改由文字的種類推測：有假名是 `ja`、只有漢字是 `zh`、拉丁字母大多是 `en`（德文、法文等分不出來）。翻譯本身不看這個欄位。
+- **沒有段落層級**：每一行自成一段。Mode A 由 Claude 看圖分組，不受影響；Mode C（只在 lab）只在同一段裡合併多行，所以用本機引擎時每一行各自是一個 unit。
+- **讀得出哪些語言的來源圖**：實測過英文、日文（含直排）、繁體中文與三者混排（程式畫的圖，不是真實照片）。模型的字集是中日漢字、假名與拉丁字母，**沒有韓文、俄文、泰文、阿拉伯文、希伯來文與印地文**：這些來源圖會是 `no_text` 或只剩數字；越南文會少掉一部分帶聲調的字母。要讀這些語言的來源圖請用 `google`。這只限制來源圖，翻譯成這些語言不受影響。
+
+要換回 Google：設 `OCR_ENGINE=google` 並提供憑證，重新啟動即可，不用改程式。
+
+### Google Vision（只有 `OCR_ENGINE=google` 才需要；預設作法：直接掛正式機的 volume，不複製、不落地）
+
+`OCR_ENGINE=google` 時，`scripts/deploy.sh` 會把 Vision 服務帳戶 JSON 放在 Docker volume `linebot-translator-secrets`，檔案是 `/run/secrets/linebot.json`（owner uid 10001、權限 0400）。
 `docker-compose.yml` 預設就是把這個 **外部 volume 以唯讀掛進 lab 容器**，`GOOGLE_APPLICATION_CREDENTIALS` 預設指向 `/run/secrets/linebot.json`，所以**不需要把 JSON 取出來**。
 
 - 容器是以 root 執行的（lab 工具刻意這樣做，才讀得到 0400 的檔案；這個獨立映像只用來跑 lab，請不要對網際網路開放，除非設了 `LAB_TOKEN` 與 `SERVICE_TOKEN`；compose 專案、映像與容器名稱仍叫 `overlay-lab`，這樣在新目錄 `docker compose up` 會原地取代正在跑的 lab 容器）。
 - 上傳與輸出放在 `./data/`（容器內 `/app/data`，主機上是 root 擁有）。不用時 `sudo rm -rf data` 即可。
 - 這個容器只需要對外連線（Vision、Anthropic、OpenRouter、MinIO），**不需要**加入 bot 的 Docker network。
-- 如果 `docker compose up` 說找不到 volume：`docker volume ls | grep linebot-translator-secrets`，名稱不同的話改 compose 裡的 volume 名稱。
-- **Mode B 的驗證也要 Vision**：來源圖 1 次（同一個 job 內 Mode A 與所有模型共用）+ 每張輸出圖 1 次。Vision 不能用時圖照常顯示，只是判定顯示 `unverified`、不會重試。
+- 如果 `docker compose up` 說找不到 volume：用 `rapidocr` 時不需要它，把 compose 裡標 `(1)` 的 volume 那行與最下面的 `volumes:` 區塊註解掉即可；用 `google` 時 `docker volume ls | grep linebot-translator-secrets`，名稱不同的話改 compose 裡的 volume 名稱。
+- **Mode B 的 OCR 警告也要讀字**：來源圖 1 次（同一個 job 內 Mode A 與所有模型共用）+ 每張輸出圖 1 次。讀不到字時圖照常顯示，只是沒有 OCR 警告；判定由 judge 決定。
 
-### Google Vision（替代：主機上的檔案）
+### Google Vision（替代作法：主機上的檔案）
 
 編輯 `docker-compose.yml`：註解掉標 `(1)` 的 volume 那行與最下面的 `volumes:` 區塊，打開標 `(2)` 的那行，並在 `.env` 填：
 
@@ -393,7 +416,9 @@ docker inspect linebot-translator --format '{{range .Config.Env}}{{println .}}{{
 
 | 變數 | 預設 | 說明 |
 | --- | --- | --- |
-| `GOOGLE_APPLICATION_CREDENTIALS` | compose：`/run/secrets/linebot.json` | Vision 服務帳戶 JSON 的路徑（容器內）。正式 bot 用的是同一個變數名稱。 |
+| `OCR_ENGINE` | `rapidocr` | 來源圖上的字由誰讀：`rapidocr`（本機、免費、不需要憑證）或 `google`（Google Cloud Vision，需要下一列的憑證）。其他值會被當成 `rapidocr`。見「文字辨識引擎」。 |
+| `OCR_THREADS` | `4` | 本機 OCR 一次辨識最多用幾個 CPU 執行緒（1–16）；`google` 不看它。 |
+| `GOOGLE_APPLICATION_CREDENTIALS` | compose：`/run/secrets/linebot.json` | 只有 `OCR_ENGINE=google` 才會讀：Vision 服務帳戶 JSON 的路徑（容器內）。正式 bot 用的是同一個變數名稱。 |
 | `VISION_CREDENTIALS_FILE` | 空 | 方法 2 才用：主機上的 JSON 路徑，掛到 `/secrets/vision.json`。 |
 | `ANTHROPIC_API_KEY` | 無 | Mode A 的規劃、Mode C 的翻譯與視覺 judge 需要。沒有的話 Mode A、Mode C 失敗、judge 顯示 `unavailable`（不影響生成與 OCR 警告）。 |
 | `CLAUDE_MODEL` | `claude-opus-5-5` | Mode A 規劃用的模型（程式與 `.env.example` 的預設是 `claude-opus-5-5`；擁有者目前的 `.env` 設的是 `claude-sonnet-5-5`）。價目表只有 `claude-opus-5-5`（4 / 20 USD per 百萬 tokens）、`claude-sonnet-5-5`（2 / 10）、`claude-haiku-5-5`（0.10 / 0.50）；其他型號只顯示 tokens。 |
@@ -425,6 +450,7 @@ docker inspect linebot-translator --format '{{range .Config.Env}}{{println .}}{{
 | `OPENROUTER_MONTHLY_BUDGET_USD` | `15` | 每個日曆月（Asia/Taipei）OpenRouter（現金）的上限，USD；`0` = 不設上限；用完就不再跑 Mode B。見「預算」。 |
 | `ANTHROPIC_MONTHLY_BUDGET_USD` | `80` | 每個日曆月 Anthropic（Claude 的費用估算）的上限，USD；`0` = 不設上限；用完整個 `/v1` 請求回 `status: error`、`reason: anthropic_budget`。 |
 | `SEND_MIN_USABILITY` | `0.60` | `warned` 的下限：判定沒過的圖，judge 可用度 ≥ 它就附圖（加警語），低於它改傳譯文（`text_only`）。0–1。 |
+| `V1_DEFAULT_POLICY` | `a_only` | `/v1/translations` 沒給 `policy` 時用的策略：`a_only`、`a_then_b`、`b_only`、`both`。預設只跑 Mode A，不花 OpenRouter 的錢；其他值會被當成 `a_only`。lab 頁面不看它。 |
 | `V1_DEADLINE_S` | `210` | 一個 `/v1/translations` 請求從開始算起的總時限（秒）；超過後不再開始新的工作（正在跑的呼叫見 `timeout_s`）。 |
 | `V1_RETENTION_MINUTES` | `15` | `/v1` 的記錄與圖片保留幾分鐘（背景清掃刪除）。 |
 | `MODE_B_MIN_REMAINING_S` | `90` | Mode B 開始時至少要剩的秒數，否則跳過（`reason: deadline`）。 |
@@ -719,7 +745,7 @@ Google 的圖片翻譯和 Mode A 有同樣五個階段（找字與讀字、翻�
 
 | 階段 | Mode A | Mode C |
 | --- | --- | --- |
-| 找字、讀字 | Google Vision（`vision.ocr_words`） | 同一個（`Word` 多了 `block`；與 Mode A、Mode B 的檢查共用同一次呼叫） |
+| 找字、讀字 | `vision.ocr_words`（引擎由 `OCR_ENGINE` 決定） | 同一個（`Word` 多了 `block`；與 Mode A、Mode B 的檢查共用同一次呼叫） |
 | 分成 unit | Claude 看圖與字清單規劃（上萬 tokens 的 JSON） | `segment.segment_units`：行、欄、極性、合併、保留、群組，**不呼叫模型** |
 | 翻譯 | 同一次規劃呼叫（連 `short`、`align`、`weight`、`importance`、`group` 一起給） | `claude_text.translate_units`：只送文字，一行一個 unit，回 `{id, translation, keep, short}` |
 | 擦除 | flat 填色或 inpaint（`INPAINT_MODEL`） | 同一個（`erase.erase_units`），含殘留檢查 |
@@ -805,7 +831,7 @@ Mode A 與 Mode C 的擦除都經過 `inpaint.py` 的同一個介面 `inpaint(rg
 
 **模型**：[Carve/LaMa-ONNX](https://huggingface.co/Carve/LaMa-ONNX) 的 `lama_fp32.onnx`（原版 big-lama 的 ONNX 匯出，Apache-2.0）。第 8 輪撰寫時用 HEAD 與實際下載驗證過：網址回 302 再回 200，**208,044,816 bytes（約 198 MiB）**，SHA-256 `1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6`；輸入 `image`（`[batch, 3, 512, 512]`，float，0–1）和 `mask`（`[batch, 1, 512, 512]`，0 或 1，1 = 要補的洞），輸出 `output`（`[batch, 3, 512, 512]`，0–255）。**輸入尺寸固定 512×512**（匯出時的限制，模型卡說明）。模型**不在 repository 裡**，測試也不下載：測試用假的 ONNX session。
 
-**安裝**：`onnxruntime` 只在 `requirements-inpaint.txt`（`onnxruntime==1.31.0`，加上 `requirements-runtime.txt`），不在 `requirements-runtime.txt`（根目錄的正式 Dockerfile 只裝那個）、也不在 CI 的 pytest。lab 的 `Dockerfile` 裝它；模型檔由 `app/modelfetch.py`（只用標準函式庫）下載到 `/app/models`，有三種拿法：**（預設）第一次用到時下載**：compose 把 `./models` 掛到 `/app/models`，服務第一次跑 LaMa 時下載到那裡（約 198 MiB，網路錯誤會重試兩次），重建映像不用再下載；**手動放檔**：伺服器連不到 Hugging Face 時，在別台電腦下載後複製到 `services/image-translator/models/lama_fp32.onnx`；**建置時烘進映像**：`INPAINT_MODEL_FETCH=1 docker compose build`（Dockerfile 的預設就是 1；下載失敗只印警告、不讓建置失敗，服務會在第一次用到時再試）。`modelfetch.py` 先單獨複製進去，改程式不會重新下載 200 MB。不用 Docker 時：`pip install -r requirements-inpaint.txt`，第一次用到時自動下載到 `INPAINT_MODEL_PATH`（一把鎖、寫到暫存檔、檢查 `Content-Length`、通過才原子改名，所以不會留下半個檔案）。
+**安裝**：`requirements-inpaint.txt` 是 `requirements-runtime.txt` 加上 `onnxruntime==1.32.0`；本機 OCR 也用 `onnxruntime`，所以正式映像裡同樣有這個套件（同一版），但正式映像沒有 LaMa 模型檔，擦字仍用 Telea。lab 的 `Dockerfile` 裝 `requirements-inpaint.txt`；模型檔由 `app/modelfetch.py`（只用標準函式庫）下載到 `/app/models`，有三種拿法：**（預設）第一次用到時下載**：compose 把 `./models` 掛到 `/app/models`，服務第一次跑 LaMa 時下載到那裡（約 198 MiB，網路錯誤會重試兩次），重建映像不用再下載；**手動放檔**：伺服器連不到 Hugging Face 時，在別台電腦下載後複製到 `services/image-translator/models/lama_fp32.onnx`；**建置時烘進映像**：`INPAINT_MODEL_FETCH=1 docker compose build`（Dockerfile 的預設就是 1；下載失敗只印警告、不讓建置失敗，服務會在第一次用到時再試）。`modelfetch.py` 先單獨複製進去，改程式不會重新下載 200 MB。不用 Docker 時：`pip install -r requirements-inpaint.txt`，第一次用到時自動下載到 `INPAINT_MODEL_PATH`（一把鎖、寫到暫存檔、檢查 `Content-Length`、通過才原子改名，所以不會留下半個檔案）。
 
 **怎麼用（裁切，不是整張圖）**：
 
@@ -968,13 +994,14 @@ lab 的 API（路徑現在在 `/lab` 底下：`POST /lab/api/batches`、`POST /l
 - **inpaint 預設是 OpenCV Telea，不是生成式模型**：只用在框內或環帶不平坦、或兩者不同色的 unit；漸層、照片、複雜紋理上的大面積文字會糊、會留下痕跡。環帶與框內同意的平坦背景用填色，不是 inpaint。第 8 輪可以 opt-in 改用 LaMa（`INPAINT_MODEL=lama`，見「擦字模型（LaMa）」）：它是訓練過的修補模型，但在 CPU 上慢，輸入固定 512×512 所以大叢集會被縮小再縮回來，而且沒有在真實照片上驗證過。
 - Mode A 的譯文只用一種顏色、一種字型家族（拉丁字 Noto Sans／DejaVu Sans，中日韓 Noto Sans CJK）畫，不會還原原本的字型；字體粗細靠 planner 的 `weight` 與筆畫粗細估計。
 - 判定是 LLM 看圖的結果，不是人眼：judge 可能誤報或漏報（嚴格程度沒有在真實圖片上校準過），小字與手寫字讀得比 OCR 好但不是 100%；OCR 警告更不可靠，只當提示；通過率只有 1–3 次的樣本。
-- 整張圖會被送到 Anthropic（Mode A 的規劃、judge：**縮到長邊 1568 px 的原圖與輸出圖**，加上來源的 OCR 文字行）、OpenRouter / 其後的模型供應商（Mode B）與 Google Vision，也會（設了 MinIO 時）上傳到你的 MinIO，含圖上的所有個資，請自行評估。
+- 整張圖會被送到 Anthropic（Mode A 的規劃、judge：**縮到長邊 1568 px 的原圖與輸出圖**，加上來源的 OCR 文字行）、OpenRouter / 其後的模型供應商（Mode B），`OCR_ENGINE=google` 時還有 Google Vision，也會（設了 MinIO 時）上傳到你的 MinIO，含圖上的所有個資，請自行評估。
 - 字清單太大（估計超過約 12k tokens）只會提醒，不會丟字；超過 150k tokens 會直接拒絕。
 - **第 6 輪的改動沒有在真實的 Anthropic／Vision／OpenRouter 上驗證過**：覆蓋補翻、`group`、新的 prompt 與 judge prompt 只經過離線測試與 `LAB_MOCK=1` 端到端；環帶判斷（擦除）另外拿第 5 輪四張真實圖片的單元框重建字框離線重跑過（收據底部的方塊消失、海報標題的髒斑消失），但那不等於真實規劃輸出的結果。`RING_MATCH_MAX`、`RING_PX`、`BOX_SPREAD_WITH_RING_MAX` 這幾個門檻是照這四張圖調的，沒有更多樣本。
 
 ## 疑難排解
 
-- Mode A / OCR 警告：`Google Vision credentials are not usable`：確認 `GOOGLE_APPLICATION_CREDENTIALS` 指到容器內存在的檔案，或看上面「憑證怎麼給」。Mode A 會失敗；Mode B 的 OCR 警告顯示「沒有」，判定仍由 judge 決定。
+- Mode A / OCR 警告：`the local OCR engine failed (<例外類別名>)`：本機引擎讀不了這張圖或載不起來。在容器裡執行 `python -m app.local_ocr` 會核對模型檔並試讀一張圖；模型檔不符時要重新安裝套件（重建映像），不會自動下載。
+- Mode A / OCR 警告（`OCR_ENGINE=google`）：`Google Vision credentials are not usable`：確認 `GOOGLE_APPLICATION_CREDENTIALS` 指到容器內存在的檔案，或看上面「憑證怎麼給」。Mode A 會失敗；Mode B 的 OCR 警告顯示「沒有」，判定仍由 judge 決定。
 - Mode A：`Claude hit max_tokens=32000 before finishing the JSON (the call produced N output tokens)`：這張圖的 unit 多到 32000 tokens 也寫不完；重試時這會讓第二次嘗試失敗、沿用第一次（頁面顯示 `retry_error`）。字很多的圖可以改用較小的模型或拆圖。
 - Mode A 的提醒區出現「the coverage pass failed」：覆蓋補翻那一次呼叫失敗，沒進 unit 的字照舊保持原樣，其餘結果不受影響。
 - Mode A：`Claude refused ...`：模型安全分類器拒絕，頁面會顯示類別；預設已開 server-side fallback。

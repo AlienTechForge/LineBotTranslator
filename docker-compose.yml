@@ -31,9 +31,14 @@ services:
       - ANTHROPIC_MONTHLY_BUDGET_USD=${ANTHROPIC_MONTHLY_BUDGET_USD:-80}
       - SEND_MIN_USABILITY=${SEND_MIN_USABILITY:-0.60}
       - V1_DEADLINE_S=${V1_DEADLINE_S:-210}
+      # 圖上的字在容器裡讀（免費）；改成 google 才需要 linebot.json，並打開下面 volumes 裡那一行
+      - OCR_ENGINE=${OCR_ENGINE:-rapidocr}
+      - OCR_THREADS=${OCR_THREADS:-4}
+      - V1_DEFAULT_POLICY=${V1_DEFAULT_POLICY:-a_only}
     volumes:
       - ./logs:/app/logs
-      - ./linebot.json:/app/linebot.json:ro
+      # 只有 OCR_ENGINE=google 才需要：
+      # - ./linebot.json:/app/linebot.json:ro
       # budget.json 與 /v1 請求記錄；目錄要先建立並交給容器內的 app 使用者：mkdir -p image-translator-data && chown 10001:10001 image-translator-data
       - ./image-translator-data:/app/image-translator/data
     healthcheck:

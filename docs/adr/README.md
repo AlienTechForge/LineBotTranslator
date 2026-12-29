@@ -30,3 +30,4 @@ ADR 記錄已確立、會限制後續設計的決策。Domain 名稱與不變量
 | [0014](0014-split-minio-internal-and-public-endpoints.md) | Accepted | MinIO 內部 S3 操作與外部 presigned URL 使用不同 endpoint。 |
 | [0016](0016-proxied-translated-image-delivery.md) | Accepted | 翻譯圖片以受限 proxy 直接輸出；木雷短網址為管理員可切換 Adapter。 |
 | [0017](0017-image-translation-through-the-image-translator-service.md) | Accepted | 圖片交給同容器的 image-translator 服務翻譯並回傳圖片；移除 Java 端 OCR 與覆寫管線；服務只在 liveness。 |
+| [0018](0018-read-pictures-with-a-local-ocr-engine.md) | Accepted | 圖上的字改在服務內以 RapidOCR 讀取，Google Vision 留作可切換的備案；`/v1` 預設只跑 Mode A。 |

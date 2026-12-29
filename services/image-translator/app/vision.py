@@ -1,4 +1,8 @@
-"""Google Cloud Vision wrapper: words (with detected languages) and full text for Mode A and Mode B checks."""
+"""The words of a picture and its full text, for Mode A and the Mode B checks.
+
+`ocr_words` is the one entry. OCR_ENGINE picks the source: the engine inside this process (local_ocr.py, the
+default) or Google Cloud Vision, which is the rest of this module.
+"""
 
 from __future__ import annotations
 
@@ -71,7 +75,10 @@ def _best_language(prop) -> str | None:
 
 
 def ocr_words(image_bytes: bytes, width: int, height: int) -> OcrResult:
-    """Run document_text_detection and flatten the hierarchy to a word list (ids w0001...).
+    """Read a picture into a word list (ids w0001...).
+
+    The local engine gives one entry per line of text and no languages, see local_ocr.py. The rest is about Vision
+    (OCR_ENGINE=google): document_text_detection, with its hierarchy flattened.
 
     Every word carries `detected_languages` (what Vision said about the word itself, when it
     said anything) and `lang`, the language the checks use: the best of those or, when Vision
@@ -81,10 +88,15 @@ def ocr_words(image_bytes: bytes, width: int, height: int) -> OcrResult:
     `OcrResult.text` is Vision's full text. Used for the source image (Mode A and
     the Mode B verification share one call per job) and for each Mode B output.
     """
-    if get_settings().mock:
+    settings = get_settings()
+    if settings.mock:
         from . import mock
 
         return mock.vision_words(width, height)
+    if settings.ocr_engine == "rapidocr":
+        from . import local_ocr
+
+        return local_ocr.read(image_bytes, width, height)
 
     t0 = time.perf_counter()
     response = _annotate(image_bytes)

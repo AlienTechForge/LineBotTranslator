@@ -13,8 +13,8 @@ RUN apt-get update \
 WORKDIR /app
 
 COPY requirements.txt requirements-runtime.txt requirements-inpaint.txt ./
-# requirements-inpaint.txt adds onnxruntime, for the LaMa inpainting model (INPAINT_MODEL=lama); the root Dockerfile
-# (production, Mode A and B) installs requirements-runtime.txt only and keeps Telea.
+# requirements-inpaint.txt pins the onnxruntime of the LaMa inpainting model (INPAINT_MODEL=lama), the same one the local
+# OCR uses; the root Dockerfile (production, Mode A and B) installs requirements-runtime.txt only and keeps Telea.
 RUN pip install -r requirements.txt -r requirements-inpaint.txt
 
 # The LaMa model (about 200 MB, Carve/LaMa-ONNX, Apache-2.0) is downloaded at build time into /app/models and is not

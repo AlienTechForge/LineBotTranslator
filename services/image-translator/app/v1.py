@@ -312,7 +312,7 @@ async def create_translation(
     image: UploadFile | None = File(None),
     target_lang: str = Form(""),
     request_id: str = Form(""),
-    policy_name: str = Form("a_then_b", alias="policy"),
+    policy_name: str = Form("", alias="policy"),
     mode_b_model: str = Form(""),
     timeout_s: str = Form(""),
 ) -> JSONResponse:
@@ -322,7 +322,7 @@ async def create_translation(
     if not REQUEST_ID_RE.match(rid):
         raise V1Error(400, "bad_request", "`request_id` must match ^[A-Za-z0-9_-]{1,64}$")
     lang, warnings = parse_target_lang(target_lang)
-    chosen_policy = (policy_name or "a_then_b").strip() or "a_then_b"
+    chosen_policy = policy_name.strip() or settings.v1_default_policy
     if chosen_policy not in policy.POLICIES:
         raise V1Error(400, "bad_request", f"`policy` must be one of {', '.join(policy.POLICIES)}")
     model = mode_b_model.strip()

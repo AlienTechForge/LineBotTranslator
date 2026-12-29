@@ -6,7 +6,9 @@
 #   cp .env.example .env        # fill in the keys
 #   docker compose up --build -d
 #
-# Vision credentials, two ways (see README.md):
+# The words are read inside the container (OCR_ENGINE=rapidocr, the default): no credentials needed. On a host that
+# does not have the volume below, comment out both blocks marked (1).
+# Only OCR_ENGINE=google reads the Vision credentials, two ways (see README.md):
 #   1. DEFAULT: the production deploy already keeps the service-account JSON in the external
 #      Docker volume `linebot-translator-secrets` (file /run/secrets/linebot.json, uid 10001,
 #      mode 0400). It is mounted read-only below, so the secret is never copied to disk.
@@ -43,6 +45,8 @@ services:
       LAB_MOCK: "${LAB_MOCK:-0}"
       LAB_DATA_DIR: /app/data
       LAB_INK_FRACTION: "${LAB_INK_FRACTION:-0.15}"
+      OCR_ENGINE: "${OCR_ENGINE:-rapidocr}"  # google = Cloud Vision, with the credentials on the next line but one
+      OCR_THREADS: "${OCR_THREADS:-4}"
       GOOGLE_APPLICATION_CREDENTIALS: "${GOOGLE_APPLICATION_CREDENTIALS:-/run/secrets/linebot.json}"
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
       CLAUDE_MODEL: "${CLAUDE_MODEL:-claude-opus-5-5}"
@@ -61,6 +65,7 @@ services:
       OPENROUTER_MONTHLY_BUDGET_USD: "${OPENROUTER_MONTHLY_BUDGET_USD:-15}"
       ANTHROPIC_MONTHLY_BUDGET_USD: "${ANTHROPIC_MONTHLY_BUDGET_USD:-80}"
       SEND_MIN_USABILITY: "${SEND_MIN_USABILITY:-0.60}"
+      V1_DEFAULT_POLICY: "${V1_DEFAULT_POLICY:-a_only}"
       V1_DEADLINE_S: "${V1_DEADLINE_S:-210}"
       V1_RETENTION_MINUTES: "${V1_RETENTION_MINUTES:-15}"
       MODE_B_MIN_REMAINING_S: "${MODE_B_MIN_REMAINING_S:-90}"
@@ -79,7 +84,7 @@ services:
       MINIO_REGION: "${MINIO_REGION:-us-east-1}"
       MINIO_URL_EXPIRY_HOURS: "${MINIO_URL_EXPIRY_HOURS:-168}"
     volumes:
-      # (1) default: the production secrets volume, read-only
+      # (1) default: the production secrets volume, read-only (used by OCR_ENGINE=google only)
       - linebot-translator-secrets:/run/secrets:ro
       # (2) alternative: a credentials file on the host
       # - ${VISION_CREDENTIALS_FILE:?set VISION_CREDENTIALS_FILE}:/secrets/vision.json:ro
@@ -89,7 +94,7 @@ services:
       # across rebuilds; when the server cannot reach Hugging Face, download it elsewhere and copy it into ./models
       - ./models:/app/models
 
-# (1) must exist already (created by scripts/deploy.sh); delete this block for method (2)
+# (1) must exist already (scripts/deploy.sh creates it when OCR_ENGINE=google); delete this block for method (2)
 volumes:
   linebot-translator-secrets:
     external: true

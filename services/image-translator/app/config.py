@@ -33,6 +33,14 @@ DEFAULT_MODE_A_MIN_GLYPH_PX = 12.0  # a median source glyph height below this sk
 DEFAULT_MIN_ROTATED_COLUMN_PX = 16.0  # a vertical column narrower than this is not drawn rotated for a Latin target
 DEFAULT_OPENROUTER_MONTHLY_BUDGET_USD = 15.0  # cash; 0 = unlimited
 DEFAULT_ANTHROPIC_MONTHLY_BUDGET_USD = 80.0  # 0 = unlimited
+POLICIES = ("a_then_b", "a_only", "b_only", "both")
+DEFAULT_V1_DEFAULT_POLICY = "a_only"  # of a request that names none; Mode B (cash) runs only when somebody asks for it
+
+# Where the words of a picture are read (app/vision.py)
+OCR_ENGINES = ("rapidocr", "google")  # inside this process (app/local_ocr.py) | Google Cloud Vision
+DEFAULT_OCR_ENGINE = "rapidocr"
+DEFAULT_OCR_THREADS = 4
+MAX_OCR_THREADS = 16
 
 # Round 8: Mode C (geometric layout + text-only translation) and the trained inpainter
 DEFAULT_MODE_C_CHUNK_UNITS = 50  # a list with more units than this is translated in chunks of at most this size
@@ -133,6 +141,9 @@ class Settings:
     mode_a_min_glyph_px: float = DEFAULT_MODE_A_MIN_GLYPH_PX
     openrouter_monthly_budget_usd: float = DEFAULT_OPENROUTER_MONTHLY_BUDGET_USD
     anthropic_monthly_budget_usd: float = DEFAULT_ANTHROPIC_MONTHLY_BUDGET_USD
+    v1_default_policy: str = DEFAULT_V1_DEFAULT_POLICY  # V1_DEFAULT_POLICY
+    ocr_engine: str = DEFAULT_OCR_ENGINE  # OCR_ENGINE: rapidocr | google
+    ocr_threads: int = DEFAULT_OCR_THREADS  # OCR_THREADS: CPU threads of the local engine, 1 to 16
     claude_translate_model: str = ""  # CLAUDE_TRANSLATE_MODEL: the Mode C translator ("" = the planner model, CLAUDE_MODEL)
     mode_c_image_context: bool = True  # MODE_C_IMAGE_CONTEXT: attach the downscaled picture to every translation call
     # ERASE_RESIDUE_CHECK: act on the residue measurement of erase.py (erase again, then restore a unit that stays dirty).
@@ -262,6 +273,13 @@ def get_settings() -> Settings:
     inpaint = _env("INPAINT_MODEL", DEFAULT_INPAINT_MODEL).lower()
     if inpaint not in INPAINT_MODELS:
         inpaint = DEFAULT_INPAINT_MODEL
+    ocr_engine = _env("OCR_ENGINE", DEFAULT_OCR_ENGINE).lower()
+    if ocr_engine not in OCR_ENGINES:
+        ocr_engine = DEFAULT_OCR_ENGINE
+    ocr_threads = _number("OCR_THREADS", DEFAULT_OCR_THREADS, low=1, high=MAX_OCR_THREADS)
+    v1_default_policy = _env("V1_DEFAULT_POLICY", DEFAULT_V1_DEFAULT_POLICY).lower()
+    if v1_default_policy not in POLICIES:
+        v1_default_policy = DEFAULT_V1_DEFAULT_POLICY
     data_dir = Path(_env("LAB_DATA_DIR", "./data"))
     return Settings(
         claude_model=_env("CLAUDE_MODEL", DEFAULT_CLAUDE_MODEL),
@@ -286,6 +304,9 @@ def get_settings() -> Settings:
         anthropic_monthly_budget_usd=_number(
             "ANTHROPIC_MONTHLY_BUDGET_USD", DEFAULT_ANTHROPIC_MONTHLY_BUDGET_USD, low=0.0
         ),
+        v1_default_policy=v1_default_policy,
+        ocr_engine=ocr_engine,
+        ocr_threads=int(ocr_threads) if ocr_threads == int(ocr_threads) else DEFAULT_OCR_THREADS,
         claude_translate_model=_env("CLAUDE_TRANSLATE_MODEL"),
         mode_c_image_context=_flag("MODE_C_IMAGE_CONTEXT", True),
         erase_residue_check=_flag("ERASE_RESIDUE_CHECK", False),
