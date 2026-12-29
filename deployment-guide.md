@@ -39,6 +39,10 @@ Image 預設 `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=60.0 -XX:+ExitOnOutOfMemory
 - 設定 Actions Secrets `CLOUDFLARE_AI_TOKEN` 與 `CLOUDFLARE_ACCOUNT_ID`（`OCR_ENABLED` 為 `true` 時；沒有它們 `scripts/deploy.sh` 會在動任何容器之前停止，不會中斷現有服務）。改用 Claude 時設的是 Variable `IMAGE_LLM_PROVIDERS=anthropic` 與 Secret `ANTHROPIC_API_KEY`。
 - 如果伺服器上還跑著單獨的 lab 容器 `overlay-lab`（`services/image-translator/docker-compose.yml`，它把 4041 埠發佈在主機上），先停掉它：`docker compose -f services/image-translator/docker-compose.yml down`。否則新容器（host network）的 image-translator 綁不到 `127.0.0.1:4041`，容器啟動失敗、部署回滾，日誌會顯示 `could not bind`。
 
+### 部署後的試翻
+
+容器健康之後，workflow 會在新容器裡跑一次 `python -m app.smoke`：用程式畫的一張圖走完讀字、翻譯、繪製與判定，不經過 LINE，也不動服務的預算檔與記錄。失敗只顯示警告、不回滾（例如免費額度剛好用完）；原因看那一步的日誌。`IMAGE_LLM_PROVIDERS=anthropic` 時不跑，避免產生費用。要手動執行：`docker exec -w /app/image-translator linebot-translator /opt/image-translator/bin/python -m app.smoke`。
+
 ### 健康檢查
 
 Image 的 `HEALTHCHECK`（`/app/healthcheck.sh`，每 10 秒一次，啟動寬限 60 秒）兩個都要通過：

@@ -119,23 +119,28 @@ def read(image_bytes: bytes, width: int, height: int) -> OcrResult:
     return OcrResult(width=width, height=height, words=words, text="\n".join(w.text for w in words))
 
 
-def self_check() -> str | None:
-    """What is wrong with the engine in this environment; None when it reads a picture."""
+def sample_picture(lines: list[str]) -> bytes:
+    """A PNG of 720 x 300 px with up to three lines of text, for the checks that run outside the tests."""
     from PIL import Image, ImageDraw
 
     from .fonts import load_font, resolve_font
 
-    wrong = wrong_models()
-    if wrong:
-        return f"not the expected model files: {', '.join(wrong)}"
-    lines = ["Meeting at 3:30 PM", "明日の会議は三時からです", "今天的天氣真的非常好"]
     picture = Image.new("RGB", (720, 300), (250, 250, 250))
     draw, font = ImageDraw.Draw(picture), load_font(resolve_font(True), 38)
     for i, line in enumerate(lines):
         draw.text((40, 30 + i * 80), line, font=font, fill=(20, 20, 20))
     buf = io.BytesIO()
     picture.save(buf, "PNG")
-    found = [w.text.replace(" ", "") for w in read(buf.getvalue(), *picture.size).words]
+    return buf.getvalue()
+
+
+def self_check() -> str | None:
+    """What is wrong with the engine in this environment; None when it reads a picture."""
+    wrong = wrong_models()
+    if wrong:
+        return f"not the expected model files: {', '.join(wrong)}"
+    lines = ["Meeting at 3:30 PM", "明日の会議は三時からです", "今天的天氣真的非常好"]
+    found = [w.text.replace(" ", "") for w in read(sample_picture(lines), 720, 300).words]
     missing = sum(line.replace(" ", "") not in found for line in lines)
     return f"{missing} of {len(lines)} lines were not read" if missing else None
 

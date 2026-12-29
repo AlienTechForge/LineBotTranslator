@@ -26,6 +26,7 @@ from .openrouter import send
 from .redaction import redact
 
 log = logging.getLogger("lab.free-llm")
+logging.getLogger("httpx2").setLevel(logging.WARNING)  # its INFO lines carry whole URLs (the Cloudflare account id)
 
 CALL_TIMEOUT_S = 150.0  # of one call: a full page takes over a minute, and a provider that hangs must leave time for the next one
 RETRY_WAIT_S = 1.0  # before the one retry, when the provider does not say how long

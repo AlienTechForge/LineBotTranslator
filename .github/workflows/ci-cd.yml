@@ -347,6 +347,16 @@ jobs:
           chmod +x scripts/deploy.sh
           scripts/deploy.sh
 
+      # The new container is healthy and stays: a daily allowance that is used up is a warning, not a failed deployment.
+      - name: Translate a sample picture in the new container (free models only)
+        if: vars.OCR_ENABLED != 'false' && vars.IMAGE_LLM_PROVIDERS != 'anthropic'
+        env:
+          CONTAINER_NAME: ${{ vars.CONTAINER_NAME || 'linebot-translator' }}
+        run: |
+          docker exec --workdir /app/image-translator --env PYTHONDONTWRITEBYTECODE=1 "$CONTAINER_NAME" \
+            /opt/image-translator/bin/python -m app.smoke ||
+            echo '::warning::The new container did not translate the sample picture, see the log of this step'
+
       - name: Remove the image of the offline check
         if: always()
         run: docker image rm linebot-translator:ocr-check || true
