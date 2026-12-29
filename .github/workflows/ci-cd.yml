@@ -349,11 +349,11 @@ jobs:
 
       # The new container is healthy and stays: a daily allowance that is used up is a warning, not a failed deployment.
       - name: Translate a sample picture in the new container (free models only)
-        if: vars.OCR_ENABLED != 'false' && vars.IMAGE_LLM_PROVIDERS != 'anthropic'
+        if: github.ref == 'refs/heads/master' && vars.OCR_ENABLED != 'false' && vars.IMAGE_LLM_PROVIDERS != 'anthropic'
         env:
-          CONTAINER_NAME: ${{ vars.CONTAINER_NAME || 'linebot-translator' }}
+          CONTAINER: ${{ vars.CONTAINER_NAME || 'linebot-translator' }}
         run: |
-          docker exec --workdir /app/image-translator --env PYTHONDONTWRITEBYTECODE=1 "$CONTAINER_NAME" \
+          docker exec --workdir /app/image-translator --env PYTHONDONTWRITEBYTECODE=1 "$CONTAINER" \
             /opt/image-translator/bin/python -m app.smoke ||
             echo '::warning::The new container did not translate the sample picture, see the log of this step'
 
