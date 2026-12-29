@@ -188,6 +188,9 @@ def allows_openrouter() -> bool:
 
 
 def allows_anthropic() -> bool:
-    """True while this month's Anthropic spend is below the limit (always when the limit is 0)."""
+    """True while this month's Anthropic spend is below the limit (always when the limit is 0, and on the free
+    route: nothing it calls costs money)."""
+    if get_settings().free_llm_providers:
+        return True
     limit = limits()[1]
     return limit == 0 or state()["anthropic_usd"] < limit

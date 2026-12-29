@@ -20,7 +20,7 @@
 - **後端框架**：Spring Boot 4.1（Java 17+）
 - **數據庫**：MongoDB
 - **翻譯引擎**：OpenRouter Chat Completions API
-- **圖片翻譯服務**：[`services/image-translator/`](services/image-translator/README.md)（Python／FastAPI），與 Java bot 放在同一個 image、同一個容器，見下方「單一容器」；文字辨識（預設是本機的 RapidOCR，可換成 Google Vision）、Claude 與圖片模型都在這個服務裡，Java 以 loopback HTTP 呼叫
+- **圖片翻譯服務**：[`services/image-translator/`](services/image-translator/README.md)（Python／FastAPI），與 Java bot 放在同一個 image、同一個容器，見下方「單一容器」；文字辨識（預設是本機的 RapidOCR，可換成 Google Vision）、翻譯用的模型（預設是免費的 Cloudflare Workers AI，可換成 Claude）與圖片模型都在這個服務裡，Java 以 loopback HTTP 呼叫
 - **消息平台**：LINE Messaging API（LINE Bot SDK for Java 10.1）
 - **架構文件**：[Domain glossary 與系統脈絡](CONTEXT.md)、[Architecture Decision Records](docs/adr/README.md)
 
@@ -89,7 +89,7 @@ IMAGE_TRANSLATOR_URL=http://127.0.0.1:4041
 IMAGE_TRANSLATOR_TOKEN=your_shared_service_token
 # 機器人等待一次圖片翻譯的時間（ISO 8601）；服務自己的期限是 210 秒
 IMAGE_TRANSLATOR_TIMEOUT=PT4M
-# 圖上的字預設在本機讀（OCR_ENGINE=rapidocr，免費）；Anthropic 與 OpenRouter 的金鑰（ANTHROPIC_API_KEY、OPEN_ROUTE_API_KEY），以及 OCR_ENGINE=google 才需要的 GOOGLE_APPLICATION_CREDENTIALS，由服務自己讀取，見 services/image-translator/README.md
+# 圖上的字預設在本機讀（OCR_ENGINE=rapidocr，免費）；翻譯模型的金鑰（IMAGE_LLM_PROVIDERS 選用的那幾支）、OPEN_ROUTE_API_KEY，以及 OCR_ENGINE=google 才需要的 GOOGLE_APPLICATION_CREDENTIALS，由服務自己讀取，見 services/image-translator/README.md
 
 # 應用程式配置
 # 圖片翻譯的總開關（沿用 OCR_ENABLED 這個名稱；管理員可用 /admin config ocr 動態切換）
@@ -157,12 +157,16 @@ GHCR 上只有一個 image（`ghcr.io/alientechforge/linebot-translator`），�
 
 | 環境變數 | 預設 | 說明 |
 | --- | --- | --- |
-| `ANTHROPIC_API_KEY` | 無 | `OCR_ENABLED=true` 時必填；image-translator 的規劃與視覺 judge |
+| `IMAGE_LLM_PROVIDERS` | `cloudflare,groq` | 規劃與視覺 judge 用哪裡的模型：免費供應商的清單（依序嘗試，第一個的金鑰必填），或 `anthropic` |
+| `CLOUDFLARE_AI_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` | 無 | Workers AI 的 API token（只要 Workers AI Read 權限）與帳戶 ID |
+| `GROQ_API_KEY` | 無 | Groq 的 API key；選填，沒有就略過這個備援 |
+| `CLOUDFLARE_AI_MODEL`、`GROQ_MODEL` | `@cf/google/gemma-4-26b-a4b-it`、`qwen/qwen3.8-27b` | 兩個供應商的模型 |
+| `ANTHROPIC_API_KEY` | 無 | 只有 `IMAGE_LLM_PROVIDERS=anthropic` 時必填 |
 | `IMAGE_TRANSLATOR_TOKEN` | 每次啟動產生 | Java 與 image-translator 共用的令牌（image-translator 內部叫 `SERVICE_TOKEN`） |
 | `IMAGE_TRANSLATOR_URL` | `http://127.0.0.1:4041` | Java 呼叫 image-translator 的位址 |
 | `IMAGE_TRANSLATOR_BIND` | `127.0.0.1` | image-translator 的綁定位址；`0.0.0.0` 會在 host network 的主機上公開 4041 埠 |
 | `IMAGE_TRANSLATOR_TIMEOUT` | `PT4M` | Java 等待 image-translator 回應的逾時 |
-| `CLAUDE_MODEL`、`CLAUDE_JUDGE_MODEL` | `claude-sonnet-5-5` | 規劃與視覺 judge 的模型 |
+| `CLAUDE_MODEL`、`CLAUDE_JUDGE_MODEL` | `claude-sonnet-5-5` | `IMAGE_LLM_PROVIDERS=anthropic` 時規劃與視覺 judge 的模型 |
 | `OPENROUTER_IMAGE_MODEL` | `google/gemini-3-pro-image` | 影像模型 |
 | `OPENROUTER_MONTHLY_BUDGET_USD`、`ANTHROPIC_MONTHLY_BUDGET_USD` | `15`、`80` | 每月預算（USD），`0` 不設上限 |
 | `SEND_MIN_USABILITY`、`V1_DEADLINE_S` | `0.60`、`210` | 送圖的最低 usability；單一請求的整體時限（秒） |

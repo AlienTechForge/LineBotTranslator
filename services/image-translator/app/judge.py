@@ -30,7 +30,6 @@ from __future__ import annotations
 import io
 import json
 import logging
-import os
 import time
 from typing import Literal
 
@@ -341,10 +340,7 @@ def _text_of(response) -> str:
 
 def _call_claude(model: str, content: list[dict]):
     """(answer text, input tokens, output tokens, served model, stop reason, form, rejected forms)."""
-    import anthropic
-
-    if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
-        raise ModeError("ANTHROPIC_API_KEY is not set")
+    client = claude_units.open_client()
     kwargs = {
         "model": model,
         "max_tokens": MAX_TOKENS,
@@ -355,7 +351,6 @@ def _call_claude(model: str, content: list[dict]):
             "effort": EFFORT,
         },
     }  # no `thinking`: effort alone sets how hard the judge works
-    client = anthropic.Anthropic(max_retries=0)  # create_message times and retries the calls
     response, form, rejected = claude_units.create_message(client, kwargs, TIMEOUT_S)
     text = _text_of(response)
     usage = getattr(response, "usage", None)

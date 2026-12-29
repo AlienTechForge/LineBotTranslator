@@ -48,6 +48,13 @@ services:
       OCR_ENGINE: "${OCR_ENGINE:-rapidocr}"  # google = Cloud Vision, with the credentials on the next line but one
       OCR_THREADS: "${OCR_THREADS:-4}"
       GOOGLE_APPLICATION_CREDENTIALS: "${GOOGLE_APPLICATION_CREDENTIALS:-/run/secrets/linebot.json}"
+      # which models plan, translate and judge: anthropic, or free providers in order (cloudflare,groq)
+      IMAGE_LLM_PROVIDERS: "${IMAGE_LLM_PROVIDERS:-anthropic}"
+      CLOUDFLARE_AI_TOKEN: "${CLOUDFLARE_AI_TOKEN:-}"
+      CLOUDFLARE_ACCOUNT_ID: "${CLOUDFLARE_ACCOUNT_ID:-}"
+      CLOUDFLARE_AI_MODEL: "${CLOUDFLARE_AI_MODEL:-@cf/google/gemma-4-26b-a4b-it}"
+      GROQ_API_KEY: "${GROQ_API_KEY:-}"
+      GROQ_MODEL: "${GROQ_MODEL:-qwen/qwen3.8-27b}"
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
       CLAUDE_MODEL: "${CLAUDE_MODEL:-claude-opus-5-5}"
       CLAUDE_JUDGE_MODEL: "${CLAUDE_JUDGE_MODEL:-claude-sonnet-5-5}"

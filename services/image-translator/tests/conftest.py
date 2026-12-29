@@ -49,6 +49,12 @@ ENV_NAMES = (
     "OCR_ENGINE",
     "OCR_THREADS",
     "V1_DEFAULT_POLICY",
+    "IMAGE_LLM_PROVIDERS",
+    "CLOUDFLARE_AI_TOKEN",
+    "CLOUDFLARE_ACCOUNT_ID",
+    "CLOUDFLARE_AI_MODEL",
+    "GROQ_API_KEY",
+    "GROQ_MODEL",
 )
 GOOGLE_VISION_TESTS = ("test_vision_langs",)  # modules about OCR_ENGINE=google
 

@@ -70,9 +70,9 @@ class FakeClient:
         self.messages = None
 
 
-def bad_request():
+def bad_request(msg="rejected"):
     request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
-    return anthropic.BadRequestError("rejected", response=httpx2.Response(400, request=request), body=None)
+    return anthropic.BadRequestError(msg, response=httpx2.Response(400, request=request), body=None)
 
 
 def make_image(size=(2000, 1000)):
@@ -159,7 +159,7 @@ def test_a_rejected_default_form_steps_down_like_the_planner(install, monkeypatc
     def create(**kw):
         forms.append("array" if "fallbacks" in kw and kw["fallbacks"] != "default" else "default")
         if kw.get("fallbacks") == "default":
-            raise bad_request()
+            raise bad_request("fallbacks: not supported")
         return Response(default_answer(kw))
 
     fake.beta.messages.create = staticmethod(create)

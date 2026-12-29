@@ -331,6 +331,7 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     if not logging.getLogger().handlers:
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logging.getLogger("httpx2").setLevel(logging.WARNING)  # its INFO lines carry whole URLs (the Cloudflare account id)
     app = FastAPI(title="image-translator", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.store = jobs.JobStore()
 

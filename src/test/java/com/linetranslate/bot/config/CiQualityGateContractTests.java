@@ -86,13 +86,18 @@ class CiQualityGateContractTests {
                 .as("runtime_keys in scripts/deploy.sh")
                 .doesNotContainAnyElementsOf(overlayOnlySettings)
                 .contains("ANTHROPIC_API_KEY", "IMAGE_TRANSLATOR_TIMEOUT", "OPENROUTER_MONTHLY_BUDGET_USD",
-                        "ANTHROPIC_MONTHLY_BUDGET_USD", "SEND_MIN_USABILITY");
+                        "ANTHROPIC_MONTHLY_BUDGET_USD", "SEND_MIN_USABILITY", "IMAGE_LLM_PROVIDERS",
+                        "CLOUDFLARE_AI_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "GROQ_API_KEY");
         for (String workflowFile : List.of("ci-cd.yml", "rotate-mongodb-credential.yml")) {
             assertThat(deployStepEnvironment(workflowFile))
                     .as(workflowFile)
                     .doesNotContainKeys(overlayOnlySettings.toArray(String[]::new))
                     // A secret passed through unchanged: an unset secret becomes an empty value.
                     .containsEntry("ANTHROPIC_API_KEY", "${{ secrets.ANTHROPIC_API_KEY }}")
+                    .containsEntry("CLOUDFLARE_AI_TOKEN", "${{ secrets.CLOUDFLARE_AI_TOKEN }}")
+                    .containsEntry("CLOUDFLARE_ACCOUNT_ID", "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}")
+                    .containsEntry("GROQ_API_KEY", "${{ secrets.GROQ_API_KEY }}")
+                    .containsEntry("IMAGE_LLM_PROVIDERS", "${{ vars.IMAGE_LLM_PROVIDERS || 'cloudflare,groq' }}")
                     .containsEntry("IMAGE_TRANSLATOR_TIMEOUT", "${{ vars.IMAGE_TRANSLATOR_TIMEOUT || 'PT4M' }}")
                     .containsEntry("OPENROUTER_MONTHLY_BUDGET_USD",
                             "${{ vars.OPENROUTER_MONTHLY_BUDGET_USD || '15' }}")

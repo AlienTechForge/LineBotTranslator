@@ -31,6 +31,27 @@ require_value() {
     [[ -n "${!key:-}" ]] || fail "Required runtime setting is missing: $key"
 }
 
+# The keys of the models that translate the pictures. The first provider must have its keys; the ones after it are
+# optional: the service passes over a provider without a key.
+require_image_llm_keys() {
+    local provider key first=true
+    local -a providers keys
+    IFS=',' read -ra providers <<< "${IMAGE_LLM_PROVIDERS//[[:space:]]/}"
+    for provider in "${providers[@],,}"; do
+        case "$provider" in
+            anthropic) keys=(ANTHROPIC_API_KEY) ;;
+            cloudflare) keys=(CLOUDFLARE_AI_TOKEN CLOUDFLARE_ACCOUNT_ID) ;;
+            groq) keys=(GROQ_API_KEY) ;;
+            *) fail "IMAGE_LLM_PROVIDERS names an unknown provider: $provider" ;;
+        esac
+        for key in "${keys[@]}"; do
+            [[ "$first" == false ]] || require_value "$key"
+            [[ -n "${!key:-}" ]] || log "$key is not set: $provider is not used for the pictures"
+        done
+        first=false
+    done
+}
+
 validate_openrouter() {
     local status
     # The header goes to curl on standard input: a command line is readable by every account on the host.
@@ -122,6 +143,7 @@ HEALTH_TIMEOUT_SECONDS="${HEALTH_TIMEOUT_SECONDS:-120}"
 PULL_IMAGE="${PULL_IMAGE:-true}"
 OCR_ENABLED="${OCR_ENABLED:-true}"
 OCR_ENGINE="${OCR_ENGINE:-rapidocr}"
+IMAGE_LLM_PROVIDERS="${IMAGE_LLM_PROVIDERS:-anthropic}"
 OPEN_ROUTE_API_URL="${OPEN_ROUTE_API_URL:-https://openrouter.ai/api/v1}"
 VALIDATE_OPENROUTER_REMOTE="${VALIDATE_OPENROUTER_REMOTE:-true}"
 DEPLOY_FAILURE_LOG="${DEPLOY_FAILURE_LOG:-${HOME:-/var/tmp}/.linebot-translator/last-failed-deploy.log}"
@@ -157,7 +179,7 @@ if uses_google_vision; then
     require_value GOOGLE_CREDENTIALS_JSON
 fi
 if is_true "$OCR_ENABLED"; then
-    require_value ANTHROPIC_API_KEY
+    require_image_llm_keys
 fi
 
 runtime_keys=(
@@ -208,6 +230,12 @@ runtime_keys=(
     OCR_THREADS
     V1_DEFAULT_POLICY
     GOOGLE_VISION_TIMEOUT_MS
+    IMAGE_LLM_PROVIDERS
+    CLOUDFLARE_AI_TOKEN
+    CLOUDFLARE_ACCOUNT_ID
+    CLOUDFLARE_AI_MODEL
+    GROQ_API_KEY
+    GROQ_MODEL
     ANTHROPIC_API_KEY
     CLAUDE_MODEL
     CLAUDE_JUDGE_MODEL

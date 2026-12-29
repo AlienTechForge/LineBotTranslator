@@ -36,7 +36,7 @@ Image 預設 `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=60.0 -XX:+ExitOnOutOfMemory
 
 ### 第一次部署前
 
-- 設定 Actions Secret `ANTHROPIC_API_KEY`（`OCR_ENABLED` 為 `true` 時；沒有它 `scripts/deploy.sh` 會在動任何容器之前停止，不會中斷現有服務）。
+- 設定 Actions Secrets `CLOUDFLARE_AI_TOKEN` 與 `CLOUDFLARE_ACCOUNT_ID`（`OCR_ENABLED` 為 `true` 時；沒有它們 `scripts/deploy.sh` 會在動任何容器之前停止，不會中斷現有服務）。改用 Claude 時設的是 Variable `IMAGE_LLM_PROVIDERS=anthropic` 與 Secret `ANTHROPIC_API_KEY`。
 - 如果伺服器上還跑著單獨的 lab 容器 `overlay-lab`（`services/image-translator/docker-compose.yml`，它把 4041 埠發佈在主機上），先停掉它：`docker compose -f services/image-translator/docker-compose.yml down`。否則新容器（host network）的 image-translator 綁不到 `127.0.0.1:4041`，容器啟動失敗、部署回滾，日誌會顯示 `could not bind`。
 
 ### 健康檢查
@@ -70,11 +70,16 @@ docker exec linebot-translator tail -n 100 /app/logs/linebot-translator.log   # 
 
 ### 設定
 
-下列設定由 Actions Secrets／Variables 傳入（預設值就是 workflow 內的值）；`scripts/deploy.sh` 只傳這份清單上的設定給容器。`OCR_ENABLED` 為 `true` 時 `ANTHROPIC_API_KEY` 必填（沒有它部署會在動容器之前就停止）。
+下列設定由 Actions Secrets／Variables 傳入（預設值就是 workflow 內的值）；`scripts/deploy.sh` 只傳這份清單上的設定給容器。`OCR_ENABLED` 為 `true` 時，`IMAGE_LLM_PROVIDERS` 第一個供應商的金鑰必填（沒有它部署會在動容器之前就停止）。
 
 | 設定 | 預設 | 說明 |
 | --- | --- | --- |
-| `ANTHROPIC_API_KEY`（Secret） | 無 | Mode A 規劃與視覺 judge 用；`OCR_ENABLED=true` 時必填 |
+| `IMAGE_LLM_PROVIDERS` | `cloudflare,groq` | Mode A 規劃與視覺 judge 用哪裡的模型：免費供應商的清單（依序嘗試），或 `anthropic`。第一個供應商的金鑰必填，後面的沒有金鑰就略過 |
+| `CLOUDFLARE_AI_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`（Secret） | 無 | Cloudflare Workers AI。token 只要「Workers AI Read」權限；免費方案每天 10,000 Neurons（台灣時間 08:00 重置，約 90–150 張圖），超過會回錯誤、不扣款 |
+| `CLOUDFLARE_AI_MODEL` | `@cf/google/gemma-4-26b-a4b-it` | Workers AI 的模型；要能看圖並支援 JSON schema |
+| `GROQ_API_KEY`（Secret） | 無 | Groq 的備援；先在 Groq 的 Data Controls 為 Inference APIs 開啟 Zero Data Retention |
+| `GROQ_MODEL` | `qwen/qwen3.8-27b` | Groq 的模型 |
+| `ANTHROPIC_API_KEY`（Secret） | 無 | 只有 `IMAGE_LLM_PROVIDERS=anthropic` 時必填 |
 | `IMAGE_TRANSLATOR_TOKEN`（Secret） | 每次啟動產生 | Java 與 image-translator 共用的令牌；留空由 entrypoint 產生 |
 | `LAB_TOKEN`（Secret） | 空 | `/lab` 診斷頁的令牌；沒設時只有綁 `127.0.0.1` 才不設防，綁其他位址而沒設的話 `/lab` 回 503 |
 | `IMAGE_TRANSLATOR_URL` | `http://127.0.0.1:4041` | Java 呼叫 image-translator 的位址 |
@@ -150,10 +155,11 @@ Self-hosted runner 必須：
 - `MONGODB_DATABASE`
 - `OPEN_ROUTE_API_KEY`
 - `GOOGLE_CREDENTIALS_JSON`，只有 `OCR_ENABLED` 為 `true` 而且 `OCR_ENGINE` 為 `google` 時必要（預設的 `rapidocr` 不需要）
-- `ANTHROPIC_API_KEY`，當 `OCR_ENABLED` 為 `true` 時必要（image-translator 的規劃與視覺 judge；沒設定時部署腳本在動容器之前就停止）
+- `CLOUDFLARE_AI_TOKEN` 與 `CLOUDFLARE_ACCOUNT_ID`，當 `OCR_ENABLED` 為 `true` 時必要（image-translator 的規劃與視覺 judge；沒設定時部署腳本在動容器之前就停止）。Variable `IMAGE_LLM_PROVIDERS` 設為 `anthropic` 時改為 `ANTHROPIC_API_KEY`
 
 依功能設定：
 
+- `GROQ_API_KEY`：圖片翻譯的備援模型；沒有就只用 Cloudflare
 - `IMAGE_TRANSLATOR_TOKEN`：Java 與 image-translator 共用的令牌；留空時每次容器啟動自動產生（見「單一容器」）
 - `LAB_TOKEN`：`/lab` 診斷頁的令牌，只有要把 `/lab` 開給外部時才需要
 
@@ -197,7 +203,7 @@ Secrets 只作為容器環境變數傳入，不會寫入 image、Repository 或 
 | `HOST_PORT` | `4040` | 非 host network 時的宿主機 port |
 | `HEALTH_TIMEOUT_SECONDS` | `120` | 等待 readiness 的最長秒數 |
 | `JAVA_TOOL_OPTIONS` | `-XX:MaxRAMPercentage=60.0 -XX:+ExitOnOutOfMemoryError` | 容器 JVM 參數；覆寫時應保留 heap 上限與 OOM 結束設定，並為同一容器的 Python 程序留出記憶體 |
-| `IMAGE_TRANSLATOR_URL`、`IMAGE_TRANSLATOR_BIND`、`IMAGE_TRANSLATOR_TIMEOUT`、`CLAUDE_MODEL`、`CLAUDE_JUDGE_MODEL`、`OPENROUTER_IMAGE_MODEL`、`OPENROUTER_MONTHLY_BUDGET_USD`、`ANTHROPIC_MONTHLY_BUDGET_USD`、`SEND_MIN_USABILITY`、`V1_DEADLINE_S`、`MODE_A_MIN_GLYPH_PX`、`OCR_ENGINE`、`OCR_THREADS`、`V1_DEFAULT_POLICY` | 見「單一容器」的設定表 | image-translator 與 Java 呼叫它的設定 |
+| `IMAGE_TRANSLATOR_URL`、`IMAGE_TRANSLATOR_BIND`、`IMAGE_TRANSLATOR_TIMEOUT`、`IMAGE_LLM_PROVIDERS`、`CLOUDFLARE_AI_MODEL`、`GROQ_MODEL`、`CLAUDE_MODEL`、`CLAUDE_JUDGE_MODEL`、`OPENROUTER_IMAGE_MODEL`、`OPENROUTER_MONTHLY_BUDGET_USD`、`ANTHROPIC_MONTHLY_BUDGET_USD`、`SEND_MIN_USABILITY`、`V1_DEADLINE_S`、`MODE_A_MIN_GLYPH_PX`、`OCR_ENGINE`、`OCR_THREADS`、`V1_DEFAULT_POLICY` | 見「單一容器」的設定表 | image-translator 與 Java 呼叫它的設定 |
 | `OPEN_ROUTE_MODEL_NAME` | `openai/gpt-4o-mini` | OpenRouter 全域預設模型 slug |
 | `OPEN_ROUTE_API_URL` | `https://openrouter.ai/api/v1` | OpenRouter API base URL |
 | `OPEN_ROUTE_HTTP_REFERER` | `https://github.com/AlienTechForge/LineBotTranslator` | 送往 OpenRouter 的 `HTTP-Referer` 標頭。未設定使用預設值；設為 `none`（不分大小寫）則不送出此標頭（空白變數與未設定相同，會回到預設值）。本機 `.env` 留空也不送出。 |
@@ -230,14 +236,14 @@ Secrets 只作為容器環境變數傳入，不會寫入 image、Repository 或 
 | `MINIO_READ_TIMEOUT_MS` | `5000` | MinIO API 讀取 timeout |
 | `LINE_PUSH_FALLBACK_ENABLED` | `true` | reply token 過期時是否改用 push 傳送答案；push 消耗官方帳號每月訊息額度，reply 不消耗 |
 | `LINE_PUSH_FALLBACK_DAILY_LIMIT` | `100` | 每日（UTC+8）最多備援 push 次數，重啟後歸零；可用 `/admin quota` 查看額度與今日用量 |
-| `OCR_ENABLED` | `true` | 圖片翻譯的總開關（沿用這個名稱）的部署預設值；設為 `false` 則不啟動 image-translator，圖片訊息回「圖片翻譯功能目前已停用」，部署也不再需要 `ANTHROPIC_API_KEY`（以及 `OCR_ENGINE=google` 時的 `GOOGLE_CREDENTIALS_JSON`）。管理員可用 `/admin config ocr [on\|off]` 動態切換。GitHub 變數留空會回到預設值。 |
+| `OCR_ENABLED` | `true` | 圖片翻譯的總開關（沿用這個名稱）的部署預設值；設為 `false` 則不啟動 image-translator，圖片訊息回「圖片翻譯功能目前已停用」，部署也不再需要翻譯模型的金鑰（以及 `OCR_ENGINE=google` 時的 `GOOGLE_CREDENTIALS_JSON`）。管理員可用 `/admin config ocr [on\|off]` 動態切換。GitHub 變數留空會回到預設值。 |
 | `GOOGLE_VISION_TIMEOUT_MS` | `60000` | 已不再使用：Java 端的 Vision OCR 已移除（圖上的字由 image-translator 讀）。部署腳本仍會傳入，下次整理 workflow 時移除 |
 
 ### 每日用量上限
 
 `DAILY_*` 限制單一使用者與單一群組／聊天室每天造成的 AI 費用，在台灣時間 00:00 歸零；達到上限時機器人會回覆原因與恢復時間，指令與設定照常可用。文字用 OpenRouter 回報的實際費用（沒有回報才用 catalog 單價估算），圖片用圖片翻譯服務回報的費用；累計存在 `daily_usage`，重啟不歸零。
 
-- 預設值寬鬆：預設模型的一則文字約 0.0002 USD、一張圖片約 0.08 USD，所以一人一天約可翻數千則文字或一百張以上的圖片。
+- 預設值寬鬆：預設模型的一則文字約 0.0002 USD、一張圖片用免費模型時是 0（用 Claude 時約 0.08 USD），所以一人一天約可翻數千則文字或一百張以上的圖片。
 - 費用要翻完才知道，所以是「先檢查、後計入」：同時進行中的幾則可能略微超過上限。逾時中斷的呼叫沒有費用資料，不會計入。
 - MongoDB 無法讀寫時不擋翻譯，只記 WARN。
 - 這是防止單一來源濫用，不是總預算。總額請在供應商端設定：OpenRouter API key 的 credit limit、Anthropic Console 的每月 spend limit；圖片服務另有 `OPENROUTER_MONTHLY_BUDGET_USD` 與 `ANTHROPIC_MONTHLY_BUDGET_USD`。
@@ -280,4 +286,4 @@ domain。啟用指令：`/admin config short-url on`；停用使用 `off`。
 ./run-on-server.sh
 ```
 
-自動部署的實際入口是 `scripts/deploy.sh`；`docker-compose.yml` 只保留為手動除錯用途。兩者啟動的都是同一個容器（Java bot 與 image-translator 兩個程序）；`run-on-server.sh` 讀 `.env` 時，`ANTHROPIC_API_KEY`（`OCR_ENABLED` 為 `true` 時必填）與其他選填設定也寫在 `.env`，名稱見上文「單一容器」的設定表。
+自動部署的實際入口是 `scripts/deploy.sh`；`docker-compose.yml` 只保留為手動除錯用途。兩者啟動的都是同一個容器（Java bot 與 image-translator 兩個程序）；`run-on-server.sh` 讀 `.env` 時，`IMAGE_LLM_PROVIDERS` 第一個供應商的金鑰（`OCR_ENABLED` 為 `true` 時必填）與其他選填設定也寫在 `.env`，名稱見上文「單一容器」的設定表。
