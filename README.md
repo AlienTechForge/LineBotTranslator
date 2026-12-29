@@ -20,7 +20,7 @@
 - **後端框架**：Spring Boot 4.1（Java 17+）
 - **數據庫**：MongoDB
 - **翻譯引擎**：OpenRouter Chat Completions API
-- **圖片翻譯服務**：[`services/image-translator/`](services/image-translator/README.md)（Python／FastAPI），與 Java bot 放在同一個 image、同一個容器，見下方「單一容器」；Vision OCR、Claude 與圖片模型都在這個服務裡，Java 以 loopback HTTP 呼叫
+- **圖片翻譯服務**：[`services/image-translator/`](services/image-translator/README.md)（Python／FastAPI），與 Java bot 放在同一個 image、同一個容器，見下方「單一容器」；文字辨識（預設是本機的 RapidOCR，可換成 Google Vision）、Claude 與圖片模型都在這個服務裡，Java 以 loopback HTTP 呼叫
 - **消息平台**：LINE Messaging API（LINE Bot SDK for Java 10.1）
 - **架構文件**：[Domain glossary 與系統脈絡](CONTEXT.md)、[Architecture Decision Records](docs/adr/README.md)
 
@@ -89,7 +89,7 @@ IMAGE_TRANSLATOR_URL=http://127.0.0.1:4041
 IMAGE_TRANSLATOR_TOKEN=your_shared_service_token
 # 機器人等待一次圖片翻譯的時間（ISO 8601）；服務自己的期限是 210 秒
 IMAGE_TRANSLATOR_TIMEOUT=PT4M
-# Vision、Anthropic 與 OpenRouter 的金鑰（GOOGLE_APPLICATION_CREDENTIALS、ANTHROPIC_API_KEY、OPEN_ROUTE_API_KEY）由服務自己讀取，見 services/image-translator/README.md
+# 圖上的字預設在本機讀（OCR_ENGINE=rapidocr，免費）；Anthropic 與 OpenRouter 的金鑰（ANTHROPIC_API_KEY、OPEN_ROUTE_API_KEY），以及 OCR_ENGINE=google 才需要的 GOOGLE_APPLICATION_CREDENTIALS，由服務自己讀取，見 services/image-translator/README.md
 
 # 應用程式配置
 # 圖片翻譯的總開關（沿用 OCR_ENABLED 這個名稱；管理員可用 /admin config ocr 動態切換）
@@ -166,7 +166,9 @@ GHCR 上只有一個 image（`ghcr.io/alientechforge/linebot-translator`），�
 | `OPENROUTER_IMAGE_MODEL` | `google/gemini-3-pro-image` | 影像模型 |
 | `OPENROUTER_MONTHLY_BUDGET_USD`、`ANTHROPIC_MONTHLY_BUDGET_USD` | `15`、`80` | 每月預算（USD），`0` 不設上限 |
 | `SEND_MIN_USABILITY`、`V1_DEADLINE_S` | `0.60`、`210` | 送圖的最低 usability；單一請求的整體時限（秒） |
-| `MODE_A_MIN_GLYPH_PX` | `12` | 來源字高中位數（px）低於它時 Mode B 先跑；`0` 關掉 |
+| `MODE_A_MIN_GLYPH_PX` | `12` | 來源字高中位數（px）低於它時 Mode B 先跑（只有策略 `a_then_b`）；`0` 關掉 |
+| `OCR_ENGINE`、`OCR_THREADS` | `rapidocr`、`4` | 圖上的字由誰讀：`rapidocr`（本機、免費）或 `google`（需要憑證）；本機辨識最多用幾個 CPU 執行緒 |
+| `V1_DEFAULT_POLICY` | `a_only` | 圖片翻譯的策略：`a_only` 只跑 Mode A；`a_then_b` 在 A 沒過時再跑付費的 Mode B |
 | `LAB_TOKEN` | 空 | `/lab` 診斷頁的令牌 |
 
 - **資料**：`budget.json`（本月預算用量）與請求記錄在 `/app/image-translator/data`，部署腳本把 Docker volume `linebot-image-translator-data` 掛在那裡；`docker-compose.yml` 用 `./image-translator-data`（先 `chown 10001:10001`）。

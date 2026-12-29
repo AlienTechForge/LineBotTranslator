@@ -46,14 +46,20 @@ ENV_NAMES = (
     "INPAINT_MODEL_PATH",
     "INPAINT_MODEL_URL",
     "INPAINT_MODEL_SHA256",
+    "OCR_ENGINE",
+    "OCR_THREADS",
+    "V1_DEFAULT_POLICY",
 )
+GOOGLE_VISION_TESTS = ("test_vision_langs",)  # modules about OCR_ENGINE=google
 
 
 @pytest.fixture(autouse=True)
-def clean_env(monkeypatch):
+def clean_env(request, monkeypatch):
     """Every test starts without any lab / provider variables and sets what it needs."""
     for name in ENV_NAMES:
         monkeypatch.delenv(name, raising=False)
+    if request.module.__name__ in GOOGLE_VISION_TESTS:
+        monkeypatch.setenv("OCR_ENGINE", "google")
     from app import inpaint
 
     inpaint.reset()  # no model session and no remembered download failure carry over from another test

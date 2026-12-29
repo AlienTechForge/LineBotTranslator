@@ -111,6 +111,22 @@ def test_the_env_example_and_compose_default_to_the_round_5_model_and_retry():
     assert 'MODE_A_RETRY: "${MODE_A_RETRY:-1}"' in compose and "MODE_A_RETRY=1" in env
 
 
+def test_the_settings_of_the_ocr_engine_and_the_default_policy_say_what_the_code_does():
+    from app import config, local_ocr
+
+    readme, env, compose = read("README.md"), read(".env.example"), read("docker-compose.yml")
+    for name, default in (
+        ("OCR_ENGINE", config.DEFAULT_OCR_ENGINE),
+        ("OCR_THREADS", config.DEFAULT_OCR_THREADS),
+        ("V1_DEFAULT_POLICY", config.DEFAULT_V1_DEFAULT_POLICY),
+    ):
+        assert f"| `{name}` | `{default}` |" in readme and f"\n{name}={default}\n" in env, name
+        assert f'{name}: "${{{name}:-{default}}}"' in compose, name
+    assert f"`UPSIDE_DOWN_MIN_SCORE`（{local_ocr.UPSIDE_DOWN_MIN_SCORE}）" in readme
+    runtime = read("requirements-runtime.txt")
+    assert "RapidOCR 3.10.1" in readme and "\nrapidocr==3.10.1\n" in runtime
+
+
 def test_the_readme_documents_round_6_with_the_constants_of_the_code():
     text = read("README.md")
     for needle in (
@@ -313,7 +329,7 @@ def test_the_readme_documents_the_lama_section_with_the_constants_the_model_and_
 
     text = read("README.md")
     for needle in (
-        "## 擦字模型（LaMa，第 8 輪）", "`inpaint(rgb, mask, *, model) -> rgb`", "requirements-inpaint.txt", "onnxruntime==1.31.0",
+        "## 擦字模型（LaMa，第 8 輪）", "`inpaint(rgb, mask, *, model) -> rgb`", "requirements-inpaint.txt", "onnxruntime==1.32.0",
         f"`INPAINT_MARGIN_PX`（{inpaint.INPAINT_MARGIN_PX} px）", f"`INPAINT_MAX_SIDE`（{inpaint.INPAINT_MAX_SIDE}）",
         f"`FEATHER_SIGMA` {inpaint.FEATHER_SIGMA}", "`RETRY_AFTER_S`", "`MAX_CONCURRENT_INFERENCES`",
         f"`RESIDUE_MAX_SHARE`（{erase.RESIDUE_MAX_SHARE}）", f"`RESIDUE_DILATE_PX`（{erase.RESIDUE_DILATE_PX} px）",
@@ -353,7 +369,7 @@ def test_the_ink_colour_change_is_documented_and_the_defaults_agree_everywhere()
     assert "（lab 映像 `/app/models/lama_fp32.onnx`）" in text
 
 
-def test_the_dockerfile_installs_onnxruntime_and_bakes_the_model_in_while_the_production_image_does_not(tmp_path):
+def test_the_dockerfile_installs_onnxruntime_and_bakes_the_model_in_while_the_production_image_has_no_lama(tmp_path):
     from app import config
 
     dockerfile, compose = read("Dockerfile"), read("docker-compose.yml")
@@ -373,10 +389,12 @@ def test_the_dockerfile_installs_onnxruntime_and_bakes_the_model_in_while_the_pr
     assert "INPAINT_MODEL_URL:" in compose and "args:" in compose
     runtime = read("requirements-runtime.txt")
     inpaint_requirements = read("requirements-inpaint.txt")
-    assert "onnxruntime" not in runtime and "onnxruntime" not in read("requirements.txt")
-    assert "-r requirements-runtime.txt" in inpaint_requirements and re.search(r"^onnxruntime==\d+\.\d+\.\d+$", inpaint_requirements, re.M)
+    # the local OCR engine runs on ONNX Runtime too: both files pin the same version, or pip cannot install them together
+    pinned = re.findall(r"^onnxruntime==\d+\.\d+\.\d+$", runtime, re.M)
+    assert len(pinned) == 1 and pinned == re.findall(r"^onnxruntime==\d+\.\d+\.\d+$", inpaint_requirements, re.M)
+    assert "-r requirements-runtime.txt" in inpaint_requirements and pinned[0] in read("README.md")
     root = ROOT.parents[1] / "Dockerfile"
-    if root.exists():  # the production image (inside the Java container) stays as it was: no LaMa, no ONNX Runtime
+    if root.exists():  # the production image (inside the Java container) has no LaMa: only the packages of requirements-runtime.txt
         text = root.read_text(encoding="utf-8")
         assert "onnxruntime" not in text and "inpaint" not in text.lower()
 

@@ -42,7 +42,7 @@
 | **User Preferences** | `UserPreferencesModule` 對外提供的 immutable effective preferences：target language、中文目標語言、OpenRouter model、預設 Translation Style Preset 與最近語言。 | 不包含 API keys，也不等同原始 `UserProfile` document。 |
 | **Runtime Settings** | 管理員可動態變更、MongoDB versioned persistence 的非敏感全域設定；包含翻譯 defaults、圖片翻譯開關（`ocrEnabled`，部署預設 `OCR_ENABLED`）、木雷短網址輸出與圖片文字回覆開關（`imageTextReplyEnabled`，預設關），以及管理員 LINE user ID 清單（`ADMIN_USERS` 只是清單尚未保存時的 bootstrap seed）；讀取失敗時使用 deployment defaults。 | 不可保存 credential、token、API key 或 connection secret；管理員 user ID 是個人識別碼，日誌只能使用 `SafeLog.user(...)` 指紋。 |
 | **AI Provider** | 應用程式直接串接的外部 AI gateway；目前且唯一為 OpenRouter。 | OpenRouter catalog 內的模型廠商不是應用程式的直接 provider。 |
-| **Provider Adapter** | `AiProviderAdapter` Interface 的唯一 Implementation `OpenRouterService`，封裝 Chat Completions request/response/error。 | 不包含圖片翻譯服務（`services/image-translator`，它自己呼叫 Vision、Anthropic 與 OpenRouter），也不在 caller 暴露 wire payload。 |
+| **Provider Adapter** | `AiProviderAdapter` Interface 的唯一 Implementation `OpenRouterService`，封裝 Chat Completions request/response/error。 | 不包含圖片翻譯服務（`services/image-translator`，它自己讀圖上的字，並呼叫 Anthropic 與 OpenRouter），也不在 caller 暴露 wire payload。 |
 | **AI Model Catalog** | `AiModelCatalog` 提供的 OpenRouter model/capability/pricing snapshot，具有 TTL cache 與 stale fallback。 | 不是寫死的模型 allowlist，也不包含非文字輸出模型。 |
 | **Model Selection** | 依 User Preferences → Runtime Settings → deployment default 決定本次 OpenRouter model，並以 catalog 驗證 capability。 | 不是成本／品質自動路由，也不會跨 provider fallback。 |
 | **Provider Attempt** | 對 OpenRouter 的一次實際 operation，具有 status、outcome、model 與 latency。 | 不等同整體 Translation Result；一次 workflow 可有 detection 與 translation 等不同 operation。 |

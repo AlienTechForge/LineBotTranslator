@@ -340,7 +340,7 @@ public interface TranslationRecordRepository extends MongoRepository<Translation
 
 ### 圖片翻譯服務
 
-圖片的文字辨識（Google Cloud Vision）、翻譯規劃、擦除與繪製（Mode A）、圖片模型（Mode B）與品質判定都在 `services/image-translator`（Python），Java 端只是它的客戶端。Java 端原本的 Vision OCR、區塊切分、方向與直書偵測、覆寫圖片的渲染與對應的設定（`IMAGE_TRANSLATION_OVERLAY_ENABLED`、`IMAGE_TRANSLATION_*_MASK_RATIO`、`IMAGE_TRANSLATION_LOW_CONFIDENCE_THRESHOLD`、`IMAGE_TRANSLATION_ORIENTATION_RETRY_ENABLED`、`GOOGLE_VISION_TIMEOUT_MS`）已移除；`google-cloud-vision` 不再是相依套件。服務的 API 契約見該目錄的 README（`/v1`）。
+圖片的文字辨識（預設是服務內的 RapidOCR，`OCR_ENGINE=google` 時是 Google Cloud Vision；見 ADR-0018）、翻譯規劃、擦除與繪製（Mode A）、圖片模型（Mode B）與品質判定都在 `services/image-translator`（Python），Java 端只是它的客戶端。Java 端原本的 Vision OCR、區塊切分、方向與直書偵測、覆寫圖片的渲染與對應的設定（`IMAGE_TRANSLATION_OVERLAY_ENABLED`、`IMAGE_TRANSLATION_*_MASK_RATIO`、`IMAGE_TRANSLATION_LOW_CONFIDENCE_THRESHOLD`、`IMAGE_TRANSLATION_ORIENTATION_RETRY_ENABLED`、`GOOGLE_VISION_TIMEOUT_MS`）已移除；`google-cloud-vision` 不再是相依套件。服務的 API 契約見該目錄的 README（`/v1`）。
 
 | 設定 | 預設 | 說明 |
 | --- | --- | --- |

@@ -1,9 +1,9 @@
-"""The production policy: Mode A first, Mode B only when A does not pass, then the three tiers.
+"""The production policy: Mode A first, Mode B only when A does not pass and the policy allows it, then the three tiers.
 
     run(image, target_lang, policy, request_id, deadline) -> Outcome
 
-1. Vision reads the source once (jobs.SourceOcr). No words: status `no_text`. The median glyph height of
-   the words with text goes to the response (`source.median_glyph_px`).
+1. The OCR reads the source once (jobs.SourceOcr; vision.ocr_words picks the engine). No words: status
+   `no_text`. The median glyph height of the words with text goes to the response (`source.median_glyph_px`).
 2. Mode A (pipeline_a.run_mode_a) with the vision judge and no retry of its own: the one retry of the
    lab is replaced by Mode B. The judge does not count `rows` for Mode A (structure_checks=False).
    Exception: with `a_then_b`, a median glyph height below MODE_A_MIN_GLYPH_PX (and above 0) means the
@@ -43,14 +43,13 @@ from PIL import Image
 
 from . import budget, claude_units, fonts, jobs, openrouter, pipeline_a, verify
 from . import deadline as deadlines
-from .config import DEFAULT_OUTPUT_SIZE, MODE_A_MIN_REMAINING_S, get_settings
+from .config import DEFAULT_OUTPUT_SIZE, MODE_A_MIN_REMAINING_S, POLICIES, get_settings
 from .imaging import LoadedImage
 from .models import ClaudeUnit
 from .redaction import describe_error
 
 log = logging.getLogger("lab.policy")
 
-POLICIES = ("a_then_b", "a_only", "b_only", "both")
 STATUSES = ("image", "text_only", "no_text", "error")
 TIERS = ("clean", "warned")
 
@@ -69,7 +68,7 @@ REASONS = (
     "deadline",  # Mode B (or everything) was not started: not enough time left
     "below_threshold",  # text_only: the best picture is below SEND_MIN_USABILITY (error: same, but Mode A never ran)
     "unverified",  # text_only: the judge could not say anything about the best picture (error: same, Mode A never ran)
-    "no_text",  # no_text: Vision found no words
+    "no_text",  # no_text: the OCR found no words
     "both_failed",  # error: Mode A and Mode B both failed
     "internal_error",  # error: the policy itself crashed on something unforeseen (never a 500)
     "service_token_missing",  # 503 of /v1: SERVICE_TOKEN is not set
@@ -204,7 +203,7 @@ class Outcome:
     timings_ms: dict = field(default_factory=dict)
     attempts: list[dict] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
-    source: dict | None = None  # {width, height, words, median_glyph_px} of the Vision read; None when Vision gave nothing
+    source: dict | None = None  # {width, height, words, median_glyph_px} of the OCR; None when it gave nothing
 
 
 # ---------------------------------------------------------------- pieces
@@ -547,11 +546,14 @@ def run(
     if deadline - _clock() <= 0:
         return fail("deadline", [])
 
-    # ---- 1. Vision, once
+    # ---- 1. The OCR, once
     source = jobs.SourceOcr(image)
     ocr = None
     try:
         ocr = source.get()
+    except deadlines.DeadlineExceeded:  # the time ran out in the queue of the OCR
+        timings["ocr"] = source.ms
+        return fail("deadline", [])
     except Exception as exc:  # noqa: BLE001 - Mode A cannot run, Mode B and its judge still can
         log.warning("stage=policy source OCR failed: %s", type(exc).__name__)
         _note(notes, f"the OCR of the source failed ({describe_error(exc)}): Mode A is not possible")

@@ -82,6 +82,10 @@ jobs:
           docker build --tag linebot-translator:ci-runtime .
           docker run --rm --entrypoint sh linebot-translator:ci-runtime -c \
             'fc-match "Noto Sans CJK TC" | grep -qi "NotoSansCJK" && test -r /app/app.jar && test -x /app/entrypoint.sh'
+          docker image inspect --format 'image size: {{.Size}} bytes' linebot-translator:ci-runtime
+          # The OCR models are inside the image: reading a picture must work without any network.
+          docker run --rm --network none --workdir /app/image-translator \
+            --entrypoint /opt/image-translator/bin/python linebot-translator:ci-runtime -m app.local_ocr
           # The Java half needs MongoDB and friends, so the smoke test starts only the Python half in mock mode.
           docker run --rm --interactive --workdir /app/image-translator --entrypoint /opt/image-translator/bin/python \
             --env LAB_MOCK=1 --env SERVICE_TOKEN=ci-smoke --env BIND_HOST=127.0.0.1 --env PORT=4041 \
@@ -203,6 +207,19 @@ jobs:
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/master' }}
             type=ref,event=tag
 
+      - name: Build image for the offline OCR check
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: linebot-translator:ocr-check
+          cache-from: type=gha
+
+      - name: Read a picture with the built image, without network
+        run: |
+          docker run --rm --network none --workdir /app/image-translator \
+            --entrypoint /opt/image-translator/bin/python linebot-translator:ocr-check -m app.local_ocr
+
       - name: Build and push image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -266,6 +283,9 @@ jobs:
           OPEN_ROUTE_CATALOG_WARMUP: ${{ vars.OPEN_ROUTE_CATALOG_WARMUP || 'true' }}
           GOOGLE_CREDENTIALS_JSON: ${{ secrets.GOOGLE_CREDENTIALS_JSON }}
           OCR_ENABLED: ${{ vars.OCR_ENABLED || 'true' }}
+          OCR_ENGINE: ${{ vars.OCR_ENGINE || 'rapidocr' }}
+          OCR_THREADS: ${{ vars.OCR_THREADS || '4' }}
+          V1_DEFAULT_POLICY: ${{ vars.V1_DEFAULT_POLICY || 'a_only' }}
           GOOGLE_VISION_TIMEOUT_MS: ${{ vars.GOOGLE_VISION_TIMEOUT_MS || '60000' }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL || 'claude-sonnet-5-5' }}
@@ -320,3 +340,7 @@ jobs:
         run: |
           chmod +x scripts/deploy.sh
           scripts/deploy.sh
+
+      - name: Remove the image of the offline check
+        if: always()
+        run: docker image rm linebot-translator:ocr-check || true
