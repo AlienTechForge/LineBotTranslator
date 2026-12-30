@@ -101,7 +101,7 @@ def test_a_refused_request_is_sent_once_and_goes_to_the_next_provider(api, statu
     assert failed == [f"cloudflare: HTTP {status}: AiError: no such model"]
     body = api.seen[1][2]
     assert body["model"] == "qwen/qwen3.8-27b" and body["reasoning_effort"] == "none" and "chat_template_kwargs" not in body
-    assert api.seen[1][1].headers["authorization"] == "Bearer gsk-test-key-123456" and body["max_completion_tokens"] == 4000
+    assert api.seen[1][1].headers["authorization"] == "Bearer gsk-test-key-123456" and body["max_completion_tokens"] == 1000
 
 
 @pytest.mark.parametrize("problem", [
