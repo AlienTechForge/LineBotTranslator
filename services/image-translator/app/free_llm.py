@@ -63,7 +63,7 @@ PROVIDERS = {
         url="https://api.groq.com/openai/v1/chat/completions",
         env=("GROQ_API_KEY",),
         model="groq_model",
-        max_tokens=4000,  # the free plan allows 8000 tokens a minute, the picture and the prompt included
+        max_tokens=1000,  # the free plan allows 1000 output tokens a minute and refuses a request that asks for more
         extra={"reasoning_effort": "none"},
     ),
 }

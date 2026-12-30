@@ -405,7 +405,7 @@ docker inspect linebot-translator --format '{{range .Config.Env}}{{println .}}{{
 | 供應商 | 金鑰 | 模型 | 免費額度（2026-12 的方案） |
 | --- | --- | --- | --- |
 | `cloudflare`（Workers AI） | `CLOUDFLARE_AI_TOKEN`（只要「Workers AI Read」權限）、`CLOUDFLARE_ACCOUNT_ID` | `CLOUDFLARE_AI_MODEL` | 每天 10,000 Neurons，00:00 UTC 重置；實測一張截圖約 65–110 |
-| `groq` | `GROQ_API_KEY` | `GROQ_MODEL` | 每分鐘 8,000 tokens、每天 100 次；一張圖要 2 次以上，只當備援 |
+| `groq` | `GROQ_API_KEY` | `GROQ_MODEL` | 每分鐘輸入 7,000、輸出 1,000 tokens，每天 100 次；一張圖要 2 次以上，輸出放不下字多的圖，只當字少圖片的備援 |
 
 - **換下一個供應商**：沒有金鑰就略過；被拒絕、逾時（一次最多 150 秒）、答案被截斷或空白時換下一個。400、401、402、403 不重送；408、429、5xx 與連線失敗重試一次，`retry-after` 太久而且還有下一個時直接換。全部失敗時錯誤訊息列出每一個的原因（HTTP 狀態與供應商的說明），log 的 `stage=free-llm` 也有。
 - **費用記 0**：記錄裡的模型名稱是 `<供應商>:<模型>`（`served_model`），`fallback_form` 是供應商的名字。`price_for` 認得這種名稱；本月 Anthropic 預算用完也不影響這條路。額度用完時供應商回錯誤，不會扣款；**帳戶升級成付費方案之後，超額就會計費**。
